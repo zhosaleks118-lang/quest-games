@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Прорыв через астероиды — Финальный этап квеста</title>
+<script src="https://telegram.org"></script>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-touch-callout:none}
+  html,body{margin:0;padding:0;background:#070b14;color:#e2e8f0;min-height:100vh;overscroll-behavior:none}
+  body{display:flex;justify-content:center;align-items:flex-start;padding:10px}
+  .box{width:100%;max-width:540px;background:#101829;border:1px solid #1e2d4a;border-radius:14px;padding:12px}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e2d4a;padding-bottom:8px;margin-bottom:8px;gap:6px;flex-wrap:wrap}
+  h1{margin:0;font-size:1.02rem;color:#38bdf8}
+  .btn-sm{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:.78rem;font-weight:600;touch-action:manipulation}
+  .hud{display:grid;grid-template-columns:1fr 1.8fr .9fr;gap:6px;align-items:center;margin-bottom:8px}
+  .stat{background:#0b1120;border:1px solid #1e2d4a;border-radius:8px;padding:6px 4px;text-align:center}
+  .stat span{display:block;font-size:.66rem;color:#94a3b8}
+  .stat b{font-size:.92rem;margin-top:2px;display:block}
+  .prog-wrap{background:#050811;border:1px solid #1e2d4a;border-radius:8px;padding:6px 8px}
+  .prog-label{display:flex;justify-content:space-between;font-size:.68rem;color:#94a3b8;margin-bottom:3px}
+  .prog-bar{height:10px;background:#0f172a;border-radius:5px;overflow:hidden}
+  .prog-fill{height:100%;width:0%;background:linear-gradient(90deg,#0284c7,#10b981);transition:width .1s linear}
+  canvas{width:100%;height:250px;background:#04070f;border:2px solid #1e2d4a;border-radius:10px;display:block;margin-bottom:8px;touch-action:none}
+  .hint-txt{font-size:.74rem;color:#94a3b8;text-align:center;margin-bottom:8px}
+  .controls{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:7px}
+  .cbtn{
+    background:#1e293b;border:2px solid #334155;color:#fff;border-radius:10px;
+    padding:15px 6px;font-size:.92rem;font-weight:700;cursor:pointer;text-align:center;touch-action:none
+  }
+  .cbtn.on{background:#0284c7;border-color:#38bdf8;transform:scale(.97)}
+  .cbtn-fire{background:#b91c1c;border-color:#ef4444}
+  .cbtn-fire:active{background:#dc2626;transform:scale(.97)}
+  .win-box{display:none;background:#064e3b;border:2px dashed #10b981;border-radius:12px;padding:12px;text-align:center;margin-top:10px}
+  .win-box.on{display:block}
+  .code{font-size:1.65rem;font-weight:800;color:#6ee7b7;letter-spacing:2px;margin:4px 0;user-select:all}
+  .b-copy{background:#059669;border:none;color:#fff;width:100%;margin-top:6px;padding:12px;border-radius:8px;font-size:.95rem;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body oncontextmenu="return false">
+<div class="box">
+  <div class="top">
+    <h1>☄️ АСТЕРОИДНОЕ ПОЛЕ</h1>
+    <div style="display:flex;gap:5px">
+      <button class="btn-sm" id="sndBtn" onclick="toggleSnd()">🔊</button>
+      <button class="btn-sm" onclick="startGame()">🔄 Заново</button>
+    </div>
+  </div>
+
+  <div class="hud">
+    <div class="stat"><span>Броня</span><b id="hHp" style="color:#10b981">❤️❤️❤️</b></div>
+    <div class="prog-wrap">
+      <div class="prog-label"><span>До гиперврат</span><b id="hPct" style="color:#38bdf8">0%</b></div>
+      <div class="prog-bar"><div class="prog-fill" id="pFill"></div></div>
+    </div>
+    <div class="stat"><span>Сбито</span><b id="hScore" style="color:#f59e0b">0</b></div>
+  </div>
+
+  <canvas id="cv" width="760" height="320"></canvas>
+  <div class="hint-txt">Ведите пальцем по экрану или используйте кнопки ниже</div>
+
+  <div class="controls">
+    <button class="cbtn" data-dir="up">⬆️ Вверх</button>
+    <button class="cbtn" data-dir="dn">⬇️ Вниз</button>
+    <button class="cbtn cbtn-fire" onpointerdown="fireLaser(event)">🔥 ОГОНЬ</button>
+  </div>
+
+  <div class="win-box" id="winBox">
+    <h2 style="margin:0;color:#6ee7b7;font-size:1.05rem">🚀 ГИПЕРПРЫЖОК ВЫПОЛНЕН! МИССИЯ ПРОЙДЕНА</h2>
+    <p style="margin:4px 0;color:#a7f3d0;font-size:.82rem">Финальный секретный код для Telegram-бота:</p>
+    <div class="code" id="codeVal">HYPER-JUMP-FINAL</div>
+    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+  </div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+const CFG = {
+  secretCode: "HYPER-JUMP-FINAL",
+  durationSec: 40,
+  maxHp: 3,
+  spawnRate: 0.032,   // Снижена плотность астероидов
+  baseSpeed: 1.7      // Уменьшена начальная скорость астероидов
+};
+
+document.getElementById('codeVal').textContent = CFG.secretCode;
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+
+let ship = {}, asteroids = [], lasers = [], particles = [], keys = {};
+let elapsed = 0, hp = CFG.maxHp, destroyed = 0, state = 'play', lastFire = 0, invuln = 0;
+let touchTargetY = null, sndOn = true, actx = null;
+
+const stars = Array.from({length: 65}, () => ({
+  x: Math.random() * 760,
+  y: Math.random() * 320,
+  spd: 0.9 + Math.random() * 2.0,
+  r: Math.random() * 1.5 + 0.5
+}));
+
+function sfx(type) {
+  if (!sndOn) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.connect(g); g.connect(actx.destination);
+  if (type === 'laser') {
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(920, t); o.frequency.exponentialRampToValueAtTime(180, t + 0.14);
+    g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    o.start(t); o.stop(t + 0.14);
+  } else if (type === 'hit') {
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.45);
+    g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.01, t + 0.45);
+    o.start(t); o.stop(t + 0.45);
+  } else if (type === 'rock') {
+    o.type = 'square'; o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(45, t + 0.2);
+    g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.start(t); o.stop(t + 0.2);
+  } else if (type === 'win') {
+    Array.of(523, 659, 784, 1046).forEach((f, i) => {
+      const o2 = actx.createOscillator(), g2 = actx.createGain();
+      o2.connect(g2); g2.connect(actx.destination);
+      o2.type = 'triangle'; o2.frequency.setValueAtTime(f, t + i*0.1);
+      g2.gain.setValueAtTime(0.2, t + i*0.1); g2.gain.exponentialRampToValueAtTime(0.01, t + i*0.1 + 0.35);
+      o2.start(t + i*0.1); o2.stop(t + i*0.1 + 0.35);
+    });
+  }
+}
+
+function toggleSnd() {
+  sndOn = !sndOn;
+  document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
+}
+
+function copyCode() {
+  const code = document.getElementById('codeVal').textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(code);
+  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+}
+
+function updateHud() {
+  document.getElementById('hHp').textContent = hp > 0 ? '❤️'.repeat(hp) : '💥';
+  document.getElementById('hScore').textContent = destroyed;
+  const pct = Math.min(100, Math.floor((elapsed / CFG.durationSec) * 100));
+  document.getElementById('hPct').textContent = pct + '%';
+  document.getElementById('pFill').style.width = pct + '%';
+}
+
+function startGame() {
+  ship = {x: 85, y: 160, vy: 0};
+  asteroids = []; lasers = []; particles = []; keys = {};
+  elapsed = 0; hp = CFG.maxHp; destroyed = 0; state = 'play'; invuln = 0; touchTargetY = null;
+  document.getElementById('winBox').classList.remove('on');
+  document.getElementById('copyBtn').textContent = '📋 Скопировать код для бота';
+  updateHud();
+}
+
+function fireLaser(e) {
+  if (e) e.preventDefault();
+  if (state !== 'play') return;
+  const now = Date.now();
+  if (now - lastFire < 300) return;
+  lastFire = now;
+  sfx('laser');
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+  lasers.push({x: ship.x + 34, y: ship.y - 16});
+  lasers.push({x: ship.x + 34, y: ship.y + 16});
+}
+
+function setTouchY(e) {
+  const rect = cv.getBoundingClientRect();
+  touchTargetY = (e.clientY - rect.top) * (320 / rect.height);
+}
+cv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  setTouchY(e);
+  fireLaser();
+});
+cv.addEventListener('pointermove', e => {
+  if (e.buttons > 0 || e.pointerType === 'touch') {
+    e.preventDefault();
+    setTouchY(e);
+  }
+});
+cv.addEventListener('pointerup', () => { touchTargetY = null; });
+cv.addEventListener('pointercancel', () => { touchTargetY = null; });
+
+document.querySelectorAll('.cbtn[data-dir]').forEach(btn => {
+  const dir = btn.dataset.dir;
+  const start = e => { e.preventDefault(); touchTargetY = null; keys[dir] = 1; btn.classList.add('on'); };
+  const stop = e => { e.preventDefault(); keys[dir] = 0; btn.classList.remove('on'); };
+  btn.addEventListener('pointerdown', start);
+  btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointerleave', stop);
+  btn.addEventListener('pointercancel', stop);
+});
+
+window.addEventListener('keydown', e => {
+  if (e.code === 'ArrowUp' || e.code === 'KeyW') { e.preventDefault(); touchTargetY = null; keys.up = 1; }
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); touchTargetY = null; keys.dn = 1; }
+  if (e.code === 'Space') { e.preventDefault(); fireLaser(); }
+});
+window.addEventListener('keyup', e => {
+  if (e.code === 'ArrowUp' || e.code === 'KeyW') keys.up = 0;
+  if (e.code === 'ArrowDown' || e.code === 'KeyS') keys.dn = 0;
+});
+
+function spawnAsteroid() {
+  const r = 16 + Math.random() * 22;
+  const pts = [];
+  const verts = 9;
+  for (let i = 0; i < verts; i++) {
+    const a = (i / verts) * Math.PI * 2;
+    const rad = r * (0.78 + Math.random() * 0.35);
+    pts.push({x: Math.cos(a) * rad, y: Math.sin(a) * rad});
+  }
+  asteroids.push({
+    x: 790,
+    y: 25 + Math.random() * 270,
+    r: r,
+    vx: -(CFG.baseSpeed + Math.random() * 1.6 + (elapsed / CFG.durationSec) * 0.9),
+    vy: (Math.random() - 0.5) * 0.7,
+    rot: 0,
+    vrot: (Math.random() - 0.5) * 0.04,
+    hp: r > 30 ? 2 : 1,
+    pts: pts
+  });
+}
+
+function addBoom(x, y, color, count = 12) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const spd = 1 + Math.random() * 4;
+    particles.push({x, y, vx: Math.cos(a)*spd, vy: Math.sin(a)*spd, life: 25, color});
+  }
+}
+
+function update() {
+  const starMult = state === 'win' ? 5 : 1;
+  stars.forEach(s => {
+    s.x -= s.spd * starMult;
+    if (s.x < 0) { s.x = 760; s.y = Math.random() * 320; }
+  });
+
+  particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life--; });
+  particles = particles.filter(p => p.life > 0);
+
+  if (state === 'win') {
+    ship.x += 9;
+    return;
+  }
+  if (state !== 'play') return;
+
+  elapsed += 1 / 60;
+  if (invuln > 0) invuln--;
+
+  if (touchTargetY !== null) {
+    const dy = touchTargetY - ship.y;
+    ship.vy = dy * 0.16;
+  } else {
+    if (keys.up) ship.vy -= 0.5;
+    if (keys.dn) ship.vy += 0.5;
+    ship.vy *= 0.88;
+  }
+
+  ship.y += ship.vy;
+  if (ship.y < 28) { ship.y = 28; ship.vy = 0; }
+  if (ship.y > 292) { ship.y = 292; ship.vy = 0; }
+
+  if (elapsed < CFG.durationSec - 2.5 && Math.random() < CFG.spawnRate) {
+    spawnAsteroid();
+  }
+
+  lasers.forEach(l => l.x += 12);
+  lasers = lasers.filter(l => l.x < 780);
+
+  for (let i = asteroids.length - 1; i >= 0; i--) {
+    const a = asteroids[i];
+    a.x += a.vx;
+    a.y += a.vy;
+    a.rot += a.vrot;
+
+    for (let j = lasers.length - 1; j >= 0; j--) {
+      const l = lasers[j];
+      if (Math.hypot(l.x - a.x, l.y - a.y) < a.r + 5) {
+        lasers.splice(j, 1);
+        a.hp--;
+        addBoom(l.x, l.y, '#ef4444', 5);
+        if (a.hp <= 0) {
+          sfx('rock');
+          addBoom(a.x, a.y, '#f59e0b', 14);
+          asteroids.splice(i, 1);
+          destroyed++;
+        }
+        break;
+      }
+    }
+    if (!asteroids[i]) continue;
+
+    if (invuln === 0 && Math.hypot(ship.x - a.x, ship.y - a.y) < a.r + 17) {
+      asteroids.splice(i, 1);
+      hp--;
+      invuln = 65;
+      sfx('hit');
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+      addBoom(ship.x, ship.y, '#ef4444', 20);
+      if (hp <= 0) {
+        state = 'dead';
+        updateHud();
+        setTimeout(startGame, 1800);
+        return;
+      }
+    }
+  }
+  asteroids = asteroids.filter(a => a.x > -60);
+
+  if (elapsed >= CFG.durationSec) {
+    state = 'win';
+    asteroids = [];
+    sfx('win');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    document.getElementById('winBox').classList.add('on');
+  }
+
+  updateHud();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, 760, 320);
+
+  ctx.fillStyle = '#cbd5e1';
+  stars.forEach(s => {
+    if (state === 'win') {
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(s.x + 28, s.y); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+    }
+  });
+
+  if (elapsed >= CFG.durationSec - 3) {
+    const gx = state === 'win' ? 680 : 760 - (elapsed - (CFG.durationSec - 3)) * 30;
+    ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.ellipse(gx, 160, 26, 115, 0, 0, Math.PI*2); ctx.stroke();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.22)'; ctx.fill();
+  }
+
+  ctx.fillStyle = '#ef4444';
+  lasers.forEach(l => ctx.fillRect(l.x - 10, l.y - 2, 20, 4));
+
+  asteroids.forEach(a => {
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.rotate(a.rot);
+    ctx.fillStyle = a.hp > 1 ? '#475569' : '#334155';
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    a.pts.forEach((p, idx) => idx === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y));
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  });
+
+  particles.forEach(p => {
+    ctx.fillStyle = p.color;
+    ctx.fillRect(p.x, p.y, 4, 4);
+  });
+
+  if (state !== 'dead' && (invuln === 0 || Math.floor(invuln / 5) % 2 === 0)) {
+    ctx.save();
+    ctx.translate(ship.x, ship.y);
+
+    ctx.rotate(Math.max(-0.35, Math.min(0.35, ship.vy * 0.03)));
+
+    ctx.fillStyle = '#f97316';
+    ctx.beginPath(); ctx.moveTo(-26, -7); ctx.lineTo(-42 - Math.random()*8, 0); ctx.lineTo(-26, 7); ctx.fill();
+
+    ctx.fillStyle = '#cbd5e1'; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(-24, -22); ctx.lineTo(6, -7); ctx.lineTo(-6, -4); ctx.lineTo(-28, -16); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-24, 22); ctx.lineTo(6, 7); ctx.lineTo(-6, 4); ctx.lineTo(-28, 16); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-22, -6); ctx.lineTo(36, 0); ctx.lineTo(-22, 6); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath(); ctx.moveTo(0, -3); ctx.lineTo(15, 0); ctx.lineTo(0, 3); ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+startGame();
+loop();
+</script>
+</body>
+</html>

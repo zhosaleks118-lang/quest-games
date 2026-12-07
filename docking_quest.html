@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Стыковка со станцией — Этап квеста</title>
+<script src="https://telegram.org"></script>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-touch-callout:none}
+  html,body{margin:0;padding:0;background:#070b14;color:#e2e8f0;min-height:100vh;overscroll-behavior:none}
+  body{display:flex;justify-content:center;align-items:flex-start;padding:10px}
+  .box{width:100%;max-width:540px;background:#101829;border:1px solid #1e2d4a;border-radius:14px;padding:12px}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e2d4a;padding-bottom:8px;margin-bottom:10px;gap:6px;flex-wrap:wrap}
+  h1{margin:0;font-size:1.02rem;color:#38bdf8}
+  .btn-sm{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:.78rem;font-weight:600;touch-action:manipulation}
+  .hud{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-bottom:8px}
+  .stat{background:#0b1120;border:1px solid #1e2d4a;border-radius:8px;padding:6px 4px;text-align:center}
+  .stat span{display:block;font-size:.66rem;color:#94a3b8}
+  .stat b{font-size:.88rem;margin-top:2px;display:block}
+  .ok{color:#10b981}.bad{color:#ef4444}
+  canvas{width:100%;height:230px;background:#04070f;border:2px solid #1e2d4a;border-radius:10px;display:block;margin-bottom:10px}
+  .controls{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+  .ctrl-btn{
+    background:#1e293b;border:2px solid #334155;color:#e2e8f0;border-radius:10px;
+    padding:14px 4px;font-size:.88rem;font-weight:700;cursor:pointer;text-align:center;
+    touch-action:none;
+  }
+  .ctrl-btn.on{background:#0284c7;border-color:#38bdf8;color:#fff;transform:scale(.97)}
+  .msg{margin-top:8px;padding:8px;border-radius:8px;background:#0b1120;border:1px solid #1e2d4a;font-size:.8rem;text-align:center;line-height:1.35}
+  .win-box{display:none;background:#064e3b;border:2px dashed #10b981;border-radius:12px;padding:12px;text-align:center;margin-top:10px}
+  .win-box.on{display:block}
+  .code{font-size:1.65rem;font-weight:800;color:#6ee7b7;letter-spacing:2px;margin:4px 0;user-select:all}
+  .b-copy{background:#059669;border:none;color:#fff;width:100%;margin-top:6px;padding:12px;border-radius:8px;font-size:.95rem;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body oncontextmenu="return false">
+<div class="box">
+  <div class="top">
+    <h1>🛰️ РУЧНАЯ СТЫКОВКА</h1>
+    <div style="display:flex;gap:5px">
+      <button class="btn-sm" id="sndBtn" onclick="toggleSnd()">🔊</button>
+      <button class="btn-sm" onclick="resetShip()">🔄 Повтор</button>
+    </div>
+  </div>
+
+  <div class="hud">
+    <div class="stat"><span>Скорость</span><b id="hSpd" class="ok">0.0 м/с</b></div>
+    <div class="stat"><span>Ось Y</span><b id="hAlign" class="bad">0 м</b></div>
+    <div class="stat"><span>Крен</span><b id="hAng" class="ok">0°</b></div>
+    <div class="stat"><span>Топливо</span><b id="hFuel" style="color:#38bdf8">100%</b></div>
+  </div>
+
+  <canvas id="cv" width="760" height="310"></canvas>
+
+  <div class="controls">
+    <button class="ctrl-btn" data-dir="rl">↪️ Нос вверх</button>
+    <button class="ctrl-btn" data-dir="up">⬆️ Вверх</button>
+    <button class="ctrl-btn" data-dir="rr">↩️ Нос вниз</button>
+    <button class="ctrl-btn" data-dir="bk">◀️ Тормоз</button>
+    <button class="ctrl-btn" data-dir="dn">⬇️ Вниз</button>
+    <button class="ctrl-btn" data-dir="fw">▶️ Вперёд</button>
+  </div>
+
+  <div class="msg" id="statusMsg">Удерживайте кнопки тяги, чтобы подвести нос к зелёному шлюзу. Все 3 верхних датчика должны стать <b>зелёными</b>!</div>
+
+  <div class="win-box" id="winBox">
+    <h2 style="margin:0;color:#6ee7b7;font-size:1.05rem">✅ СТЫКОВКА ЗАВЕРШЕНА! ШЛЮЗ ЗАКРЫТ</h2>
+    <p style="margin:4px 0;color:#a7f3d0;font-size:.82rem">Секретный код перехода на следующий этап:</p>
+    <div class="code" id="codeVal">DOCK-STATION-09</div>
+    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+  </div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+const CFG = {
+  secretCode: "DOCK-STATION-09",
+  maxSafeSpeed: 1.4,
+  maxOffsetY: 18,
+  maxAngleDeg: 6,
+  fuelDrain: 0.07
+};
+
+document.getElementById('codeVal').textContent = CFG.secretCode;
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+
+let ship = {}, keys = {}, state = 'play', sndOn = true, actx = null;
+const stars = Array.from({length: 55}, () => ({x: Math.random()*760, y: Math.random()*310, r: Math.random()*1.6+0.5}));
+
+function sfx(type) {
+  if (!sndOn) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.connect(g); g.connect(actx.destination);
+  if (type === 'jet') {
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(95, t);
+    g.gain.setValueAtTime(0.04, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    o.start(t); o.stop(t + 0.08);
+  } else if (type === 'crash') {
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(25, t + 0.6);
+    g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.01, t + 0.6);
+    o.start(t); o.stop(t + 0.6);
+  } else if (type === 'dock') {
+    Array.of(440, 554, 659, 880).forEach((f, i) => {
+      const o2 = actx.createOscillator(), g2 = actx.createGain();
+      o2.connect(g2); g2.connect(actx.destination);
+      o2.type = 'triangle'; o2.frequency.setValueAtTime(f, t + i*0.1);
+      g2.gain.setValueAtTime(0.2, t + i*0.1); g2.gain.exponentialRampToValueAtTime(0.01, t + i*0.1 + 0.35);
+      o2.start(t + i*0.1); o2.stop(t + i*0.1 + 0.35);
+    });
+  }
+}
+
+function toggleSnd() {
+  sndOn = !sndOn;
+  document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
+}
+
+function copyCode() {
+  const code = document.getElementById('codeVal').textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(code);
+  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+}
+
+function resetShip() {
+  state = 'play';
+  keys = {};
+  document.querySelectorAll('.ctrl-btn').forEach(b => b.classList.remove('on'));
+  document.getElementById('winBox').classList.remove('on');
+  document.getElementById('copyBtn').textContent = '📋 Скопировать код для бота';
+  document.getElementById('statusMsg').innerHTML = 'Удерживайте кнопки тяги, чтобы подвести нос к зелёному шлюзу. Все 3 верхних датчика должны стать <b>зелёными</b>!';
+  ship = {
+    x: 110,
+    y: 60 + Math.random() * 190,
+    vx: 0.32,
+    vy: (Math.random() - 0.5) * 0.4,
+    ang: (Math.random() - 0.5) * 0.28,
+    vang: 0,
+    fuel: 100
+  };
+}
+
+// Сенсорное и мышиное управление без залипаний (Pointer Events)
+document.querySelectorAll('.ctrl-btn').forEach(btn => {
+  const dir = btn.dataset.dir;
+  const start = e => {
+    e.preventDefault();
+    keys[dir] = 1;
+    btn.classList.add('on');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+  };
+  const stop = e => {
+    e.preventDefault();
+    keys[dir] = 0;
+    btn.classList.remove('on');
+  };
+  btn.addEventListener('pointerdown', start);
+  btn.addEventListener('pointerup', stop);
+  btn.addEventListener('pointerleave', stop);
+  btn.addEventListener('pointercancel', stop);
+});
+
+const keyMap = {
+  KeyW: 'up', ArrowUp: 'up',
+  KeyS: 'dn', ArrowDown: 'dn',
+  KeyA: 'bk', ArrowLeft: 'bk',
+  KeyD: 'fw', ArrowRight: 'fw',
+  KeyQ: 'rl', KeyE: 'rr'
+};
+window.addEventListener('keydown', e => { if (keyMap[e.code]) { e.preventDefault(); keys[keyMap[e.code]] = 1; } });
+window.addEventListener('keyup', e => { if (keyMap[e.code]) keys[keyMap[e.code]] = 0; });
+
+function update() {
+  if (state !== 'play') return;
+
+  let thrusting = false;
+  if (ship.fuel > 0) {
+    if (keys.fw) { ship.vx += 0.024; thrusting = true; }
+    if (keys.bk) { ship.vx -= 0.024; thrusting = true; }
+    if (keys.up) { ship.vy -= 0.024; thrusting = true; }
+    if (keys.dn) { ship.vy += 0.024; thrusting = true; }
+    if (keys.rl) { ship.vang -= 0.0011; thrusting = true; }
+    if (keys.rr) { ship.vang += 0.0011; thrusting = true; }
+    if (thrusting) {
+      ship.fuel = Math.max(0, ship.fuel - CFG.fuelDrain);
+      if (Math.random() < 0.35) sfx('jet');
+    }
+  }
+
+  ship.x += ship.vx;
+  ship.y += ship.vy;
+  ship.ang += ship.vang;
+  ship.vang *= 0.94;
+
+  if (ship.x < 45) { ship.x = 45; ship.vx = Math.abs(ship.vx) * 0.4; }
+  if (ship.y < 35) { ship.y = 35; ship.vy = Math.abs(ship.vy) * 0.4; }
+  if (ship.y > 275) { ship.y = 275; ship.vy = -Math.abs(ship.vy) * 0.4; }
+
+  const dockX = 645, dockY = 155;
+  const noseX = ship.x + Math.cos(ship.ang) * 42;
+  const noseY = ship.y + Math.sin(ship.ang) * 42;
+  const speed = Math.hypot(ship.vx, ship.vy) * 2.2;
+  const offsetY = Math.round(noseY - dockY);
+  const deg = Math.round((ship.ang * 180 / Math.PI) % 360);
+
+  const elSpd = document.getElementById('hSpd');
+  elSpd.textContent = speed.toFixed(1) + ' м/с';
+  elSpd.className = speed <= CFG.maxSafeSpeed ? 'ok' : 'bad';
+
+  const elAl = document.getElementById('hAlign');
+  elAl.textContent = (offsetY > 0 ? '+' : '') + offsetY + ' м';
+  elAl.className = Math.abs(offsetY) <= CFG.maxOffsetY ? 'ok' : 'bad';
+
+  const elAng = document.getElementById('hAng');
+  elAng.textContent = deg + '°';
+  elAng.className = Math.abs(deg) <= CFG.maxAngleDeg ? 'ok' : 'bad';
+
+  document.getElementById('hFuel').textContent = Math.ceil(ship.fuel) + '%';
+
+  if (noseX >= dockX) {
+    const okSpeed = speed <= CFG.maxSafeSpeed;
+    const okY = Math.abs(offsetY) <= CFG.maxOffsetY;
+    const okAng = Math.abs(deg) <= CFG.maxAngleDeg;
+
+    if (okSpeed && okY && okAng) {
+      state = 'docked';
+      ship.vx = 0; ship.vy = 0; ship.ang = 0;
+      sfx('dock');
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+      document.getElementById('statusMsg').innerHTML = '<b style="color:#10b981">Захваты шлюза сработали! Стыковка прошла идеально.</b>';
+      document.getElementById('winBox').classList.add('on');
+    } else {
+      state = 'crashed';
+      sfx('crash');
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+      let reasons = [];
+      if (!okSpeed) reasons.push('высокая скорость');
+      if (!okY) reasons.push('мимо шлюза');
+      if (!okAng) reasons.push('сильный крен');
+      document.getElementById('statusMsg').innerHTML = `<b style="color:#ef4444">⚠️ ЖЁСТКОЕ КАСАНИЕ (${reasons.join(', ')})!</b> Перезапуск...`;
+      ship.vx = -1.2;
+      setTimeout(() => { if (state === 'crashed') resetShip(); }, 2000);
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, 760, 310);
+
+  ctx.fillStyle = '#cbd5e1';
+  stars.forEach(s => { ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill(); });
+
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.25)';
+  ctx.setLineDash([8, 8]);
+  ctx.beginPath(); ctx.moveTo(120, 155); ctx.lineTo(645, 155); ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3;
+  ctx.fillRect(665, 20, 85, 270); ctx.strokeRect(665, 20, 85, 270);
+  ctx.fillStyle = '#0f172a'; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+  ctx.fillRect(685, 35, 45, 65); ctx.strokeRect(685, 35, 45, 65);
+  ctx.fillRect(685, 210, 45, 65); ctx.strokeRect(685, 210, 45, 65);
+
+  ctx.fillStyle = '#064e3b'; ctx.strokeStyle = '#10b981'; ctx.lineWidth = 3;
+  ctx.fillRect(645, 132, 20, 46); ctx.strokeRect(645, 132, 20, 46);
+  ctx.fillStyle = Math.floor(Date.now()/350)%2 ? '#10b981' : '#059669';
+  ctx.beginPath(); ctx.arc(645, 132, 4, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(645, 178, 4, 0, Math.PI*2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.ang);
+
+  if (keys.fw && ship.fuel > 0) {
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath(); ctx.moveTo(-32, -8); ctx.lineTo(-52 - Math.random()*10, 0); ctx.lineTo(-32, 8); ctx.fill();
+  }
+  if (keys.bk && ship.fuel > 0) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(25, -10); ctx.lineTo(40, -14); ctx.lineTo(25, -6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(25, 10); ctx.lineTo(40, 14); ctx.lineTo(25, 6); ctx.fill();
+  }
+  if (keys.up && ship.fuel > 0) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(-5, 14); ctx.lineTo(0, 28); ctx.lineTo(5, 14); ctx.fill();
+  }
+  if (keys.dn && ship.fuel > 0) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(-5, -14); ctx.lineTo(0, -28); ctx.lineTo(5, -14); ctx.fill();
+  }
+
+  ctx.fillStyle = '#cbd5e1'; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-30, -24); ctx.lineTo(5, -8); ctx.lineTo(-8, -5); ctx.lineTo(-34, -18); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-30, 24); ctx.lineTo(5, 8); ctx.lineTo(-8, 5); ctx.lineTo(-34, 18); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(-26, -7); ctx.lineTo(42, 0); ctx.lineTo(-26, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = '#0284c7';
+  ctx.beginPath(); ctx.moveTo(-2, -3); ctx.lineTo(16, 0); ctx.lineTo(-2, 3); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+resetShip();
+loop();
+</script>
+</body>
+</html>

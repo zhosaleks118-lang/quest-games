@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Орбитальный перехват</title>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,sans-serif}
+  body{margin:0;background:#070b14;color:#e2e8f0;min-height:100vh;display:flex;justify-content:center;align-items:center;padding:12px}
+  .box{width:100%;max-width:680px;background:#101829;border:1px solid #1e2d4a;border-radius:14px;padding:18px}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e2d4a;padding-bottom:10px;margin-bottom:14px;gap:8px;flex-wrap:wrap}
+  h1{margin:0;font-size:1.15rem;color:#38bdf8}
+  .radar{position:relative;height:165px;background:radial-gradient(circle at center,#0c1528 0%,#03050a 100%);border:1px solid #1e2d4a;border-radius:10px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;padding:0 32px;overflow:hidden}
+  .stars{position:absolute;inset:0;background-image:radial-gradient(#fff 1px,transparent 1px),radial-gradient(#38bdf8 1px,transparent 1px);background-size:45px 45px,80px 80px;opacity:.35;animation:bgMove 8s linear infinite}
+  @keyframes bgMove{from{background-position:0 0,20px 20px}to{background-position:-450px 0,-430px 20px}}
+  .ship{position:relative;text-align:center;z-index:2;width:90px}
+  .ship span{display:block;font-size:.75rem;color:#94a3b8;margin-top:4px}
+  .enemy-wrap{position:relative;width:80px;height:70px;margin:0 auto}
+  .e-half{position:absolute;inset:0;transition:transform 1.1s ease-out,opacity 1.1s ease-out}
+  .broken .e-top{transform:translate(-26px,-34px) rotate(-48deg);opacity:0}
+  .broken .e-bot{transform:translate(28px,32px) rotate(55deg);opacity:0}
+  .boom-fx{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%) scale(0);font-size:3.5rem;z-index:5;pointer-events:none;opacity:0}
+  .boom-on{animation:boomAnim .9s ease-out forwards}
+  @keyframes boomAnim{0%{transform:translate(-50%,-50%) scale(.2);opacity:1}50%{transform:translate(-50%,-50%) scale(1.5);opacity:1}100%{transform:translate(-50%,-50%) scale(1.9);opacity:0}}
+  .proj{position:absolute;left:110px;top:40%;font-size:1.5rem;opacity:0;z-index:4}
+  .fly{animation:fly 1.4s linear forwards}
+  @keyframes fly{0%{left:110px;opacity:1}100%{left:calc(100% - 125px);opacity:1}}
+  .ram-go{animation:ramAnim 1.2s ease-in-out}
+  @keyframes ramAnim{0%{transform:translateX(0)}65%{transform:translateX(410px) scale(1.15)}100%{transform:translateX(0)}}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin-bottom:12px}
+  button{cursor:pointer;border:none;border-radius:8px;padding:11px;font-weight:600;color:#fff;font-size:.9rem}
+  button:disabled{opacity:.35;cursor:not-allowed}
+  .b-ph{background:#b45309}.b-el{background:#6d28d9}.b-rm{background:#b91c1c}
+  .b-sm{background:#1e293b;border:1px solid #334155;padding:5px 9px;font-size:.78rem}
+  .log{background:#050811;border:1px solid #1e2d4a;border-radius:8px;padding:10px;min-height:70px;max-height:115px;overflow-y:auto;font-size:.86rem}
+  .log p{margin:0 0 4px}
+  .scr{display:none}.scr.on{display:block}
+  .code{background:#064e3b;border:2px dashed #10b981;border-radius:10px;padding:12px;text-align:center;margin:12px 0}
+  .code b{display:block;font-size:1.6rem;color:#6ee7b7;letter-spacing:2px;margin-top:4px}
+  .pen{background:#450a0a;border:2px solid #ef4444;border-radius:10px;padding:16px;text-align:center}
+  .card{background:#0b1120;border:2px solid #1e2d4a;border-radius:10px;padding:12px;cursor:pointer;text-align:left}
+  .card:hover{border-color:#38bdf8}
+  .card h3{margin:0 0 4px;font-size:.95rem;color:#38bdf8}.card p{margin:0;font-size:.78rem;color:#94a3b8}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="top">
+    <h1>🚀 ОРБИТАЛЬНЫЙ ПЕРЕХВАТ</h1>
+    <div>
+      <button class="b-sm" id="sndBtn" onclick="toggleSnd()">🔊 Звук</button>
+      <button class="b-sm" onclick="startRev()">🔄 Реванш</button>
+      <button class="b-sm" onclick="openSetup()">⚙️ Настройка</button>
+    </div>
+  </div>
+
+  <div id="sBattle" class="scr on">
+    <div class="radar">
+      <div class="stars"></div>
+      <!-- Истребитель 1 (X-Wing стиль) -->
+      <div class="ship" id="pShip">
+        <svg width="82" height="66" viewBox="0 0 100 80">
+          <polygon points="12,12 45,32 32,36 8,18" fill="#cbd5e1" stroke="#ef4444" stroke-width="2"/>
+          <polygon points="12,68 45,48 32,44 8,62" fill="#cbd5e1" stroke="#ef4444" stroke-width="2"/>
+          <line x1="12" y1="12" x2="36" y2="12" stroke="#94a3b8" stroke-width="3"/>
+          <line x1="12" y1="68" x2="36" y2="68" stroke="#94a3b8" stroke-width="3"/>
+          <polygon points="22,33 94,40 22,47" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+          <polygon points="48,36 68,40 48,44" fill="#0284c7"/>
+          <circle cx="18" cy="35" r="4" fill="#f97316"/><circle cx="18" cy="45" r="4" fill="#f97316"/>
+        </svg>
+        <span>Вы (X-Wing)</span>
+      </div>
+
+      <div class="proj" id="proj">🔥</div>
+
+      <!-- Истребитель 2 (TIE Fighter стиль, разламывается на 2 части) -->
+      <div class="ship">
+        <div class="enemy-wrap" id="eWrap">
+          <div class="boom-fx" id="boomFx">💥</div>
+          <svg class="e-half e-top" width="80" height="70" viewBox="0 0 100 80">
+            <polygon points="28,8 72,8 82,20 18,20" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+            <rect x="46" y="20" width="8" height="12" fill="#64748b"/>
+            <path d="M34,40 A16,16 0 0,1 66,40 Z" fill="#475569" stroke="#94a3b8" stroke-width="2"/>
+            <circle cx="50" cy="36" r="6" fill="#10b981"/>
+          </svg>
+          <svg class="e-half e-bot" width="80" height="70" viewBox="0 0 100 80">
+            <path d="M34,40 A16,16 0 0,0 66,40 Z" fill="#475569" stroke="#94a3b8" stroke-width="2"/>
+            <rect x="46" y="48" width="8" height="12" fill="#64748b"/>
+            <polygon points="18,60 82,60 72,72 28,72" fill="#334155" stroke="#94a3b8" stroke-width="2"/>
+          </svg>
+        </div>
+        <span id="eName">Пилот #1</span>
+      </div>
+    </div>
+    <div class="grid">
+      <button class="b-ph" id="btnPh" onclick="shoot('photon')">☄️ Фотонная ракета</button>
+      <button class="b-el" id="btnEl" onclick="shoot('electron')">⚡ Электронная ракета</button>
+      <button class="b-rm" id="btnRm" onclick="ram()">💥 Космический таран</button>
+    </div>
+    <div class="log" id="log"></div>
+  </div>
+
+  <div id="sPen" class="scr">
+    <div class="pen">
+      <h2 style="margin:0;color:#fca5a5">⚠️ ТАРАН: КОРАБЛЬ НА РЕМОНТЕ</h2>
+      <p>Дождитесь окончания штрафа, чтобы получить код:</p>
+      <div id="timer" style="font-size:2rem;font-weight:800;color:#fca5a5">00:30</div>
+    </div>
+  </div>
+
+  <div id="sWin" class="scr">
+    <h2 id="wTitle" style="margin:0 0 6px;color:#10b981">✅ ЦЕЛЬ УНИЧТОЖЕНА!</h2>
+    <p id="wSub" style="margin:0;color:#94a3b8"></p>
+    <div class="code" id="cBox">СЕКРЕТНЫЙ КОД ПЕРЕХОДА:<b id="cVal">ORBITA-2026</b></div>
+    <p style="margin:10px 0 6px;font-weight:600">🛡️ Выберите щит вашего корабля для следующего игрока:</p>
+    <div class="grid">
+      <div class="card" onclick="setShield('anti-photon')"><h3>🟠 Антифотонный</h3><p>Держит фотонную, пробивается электронной.</p></div>
+      <div class="card" onclick="setShield('anti-electron')"><h3>🟣 Антиэлектронный</h3><p>Держит электронную, пробивается фотонной.</p></div>
+      <div class="card" onclick="setShield('meteor')"><h3>☄️ Метеоритный экран</h3><p>Держит все ракеты, но 25% шанс сбития метеоритом.</p></div>
+    </div>
+  </div>
+</div>
+
+<script>
+const CFG={code:"ORBITA-2026",revCode:"REVENGE-100",ramSec:30,p1:100,p2:60,pRam:40,meteorChance:0.25};
+let st={sh:localStorage.getItem('q_sh')||'',num:+(localStorage.getItem('q_n')||1),ph:1,el:1,try:0,mChk:0,rev:0,snd:1,busy:0};
+
+let actx=null;
+function sfx(type){
+  if(!st.snd)return;
+  if(!actx)actx=new(window.AudioContext||window.webkitAudioContext)();
+  if(actx.state==='suspended')actx.resume();
+  const t=actx.currentTime,o=actx.createOscillator(),g=actx.createGain();
+  o.connect(g);g.connect(actx.destination);
+  if(type==='photon'){o.type='sawtooth';o.frequency.setValueAtTime(880,t);o.frequency.exponentialRampToValueAtTime(140,t+0.5);g.gain.setValueAtTime(0.25,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.5);o.start(t);o.stop(t+0.5)}
+  else if(type==='electron'){o.type='square';o.frequency.setValueAtTime(1400,t);o.frequency.exponentialRampToValueAtTime(280,t+0.45);g.gain.setValueAtTime(0.2,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.45);o.start(t);o.stop(t+0.45)}
+  else if(type==='shield'){o.type='sine';o.frequency.setValueAtTime(220,t);o.frequency.exponentialRampToValueAtTime(520,t+0.25);g.gain.setValueAtTime(0.3,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.25);o.start(t);o.stop(t+0.25)}
+  else if(type==='boom'){o.type='sawtooth';o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(22,t+0.9);g.gain.setValueAtTime(0.5,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.9);o.start(t);o.stop(t+0.9)}
+  else if(type==='ram'){o.type='sawtooth';o.frequency.setValueAtTime(300,t);o.frequency.linearRampToValueAtTime(600,t+0.3);o.frequency.linearRampToValueAtTime(300,t+0.6);g.gain.setValueAtTime(0.3,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.65);o.start(t);o.stop(t+0.65)}
+  else if(type==='tick'){o.type='sine';o.frequency.setValueAtTime(800,t);g.gain.setValueAtTime(0.08,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.06);o.start(t);o.stop(t+0.06)}
+  else if(type==='win'){[523,659,784,1046].forEach((f,i)=>{const o2=actx.createOscillator(),g2=actx.createGain();o2.connect(g2);g2.connect(actx.destination);o2.type='triangle';o2.frequency.setValueAtTime(f,t+i*0.1);g2.gain.setValueAtTime(0.2,t+i*0.1);g2.gain.exponentialRampToValueAtTime(0.01,t+i*0.1+0.3);o2.start(t+i*0.1);o2.stop(t+i*0.1+0.3)})}
+}
+
+function toggleSnd(){st.snd=st.snd?0:1;document.getElementById('sndBtn').textContent=st.snd?'🔊 Звук':'🔇 Без звука';if(st.snd)sfx('tick')}
+const show=id=>{document.querySelectorAll('.scr').forEach(e=>e.classList.remove('on'));document.getElementById(id).classList.add('on')};
+const addLog=(t,c='#e2e8f0')=>{const l=document.getElementById('log');l.innerHTML+=`<p style="color:${c}">${t}</p>`;l.scrollTop=l.scrollHeight};
+
+function ui(){
+  document.getElementById('eName').textContent='Пилот #'+st.num;
+  document.getElementById('btnPh').disabled=!st.ph||st.busy;
+  document.getElementById('btnEl').disabled=!st.el||st.busy;
+  document.getElementById('btnRm').disabled=!!st.busy;
+}
+
+function init(rev=0){
+  Object.assign(st,{ph:1,el:1,try:0,mChk:0,rev,busy:0});
+  document.getElementById('log').innerHTML='';
+  document.getElementById('eWrap').classList.remove('broken');
+  document.getElementById('boomFx').classList.remove('boom-on');
+  addLog(`📡 Цель: <b>Пилот #${st.num}</b> (TIE Fighter). Тип защиты неизвестен.`,'#38bdf8');
+  if(rev)addLog('🔄 <b>Бой за восстановление баллов.</b>','#fbbf24');
+  show('sBattle');ui();
+}
+
+function destroyEnemy(cb){
+  sfx('boom');
+  const b=document.getElementById('boomFx');
+  b.classList.remove('boom-on');void b.offsetWidth;b.classList.add('boom-on');
+  document.getElementById('eWrap').classList.add('broken');
+  setTimeout(cb,1250);
+}
+
+function anim(ic,cb){
+  st.busy=1;ui();
+  const p=document.getElementById('proj');p.textContent=ic;p.classList.remove('fly');void p.offsetWidth;p.classList.add('fly');
+  setTimeout(()=>{p.classList.remove('fly');p.style.opacity=0;st.busy=0;ui();cb()},1400);
+}
+
+function shoot(t){
+  if(st.busy||(t=='photon'&&!st.ph)||(t=='electron'&&!st.el))return;
+  t=='photon'?st.ph=0:st.el=0;st.try++;
+  sfx(t);
+  addLog(`🚀 Выстрел: <b>${t=='photon'?'Фотонная':'Электронная'} ракета</b>...`);
+  anim(t=='photon'?'☄️':'⚡',()=>{
+    if(st.sh=='meteor'){
+      addLog('🛡️ Ракета поглощена <b>метеоритным экраном</b>!','#94a3b8');
+      if(!st.mChk){
+        st.mChk=1;
+        if(Math.random()<CFG.meteorChance){
+          addLog('☄️💥 <b>СЛУЧАЙНЫЙ МЕТЕОРИТ</b> сбил цель!','#10b981');
+          destroyEnemy(()=>win(CFG.p1,'Цель уничтожена случайным метеоритом.'));return;
+        }
+        sfx('shield');addLog('🌌 Метеорит прошёл мимо. Ракеты бессильны — остаётся только таран!','#f59e0b');
+      }else{sfx('shield');addLog('⚠️ Вторая ракета тоже заблокирована. Используйте таран!','#f59e0b')}
+      return;
+    }
+    if((t=='photon'&&st.sh=='anti-photon')||(t=='electron'&&st.sh=='anti-electron')){
+      sfx('shield');addLog('🛡️ <b>Промах!</b> Щит отразил ракету. Попробуйте вторую!','#f59e0b');
+    }else{
+      addLog('💥 <b>ПРЯМОЕ ПОПАДАНИЕ!</b> Звездолёт противника разломан!','#10b981');
+      destroyEnemy(()=>win(st.try==1?CFG.p1:CFG.p2,`Победа с ${st.try}-й попытки.`));
+    }
+  });
+}
+
+function ram(){
+  if(st.busy)return;
+  st.busy=1;ui();sfx('ram');
+  addLog('🔥 <b>КОСМИЧЕСКИЙ ТАРАН!</b> Щиты проигнорированы.','#ef4444');
+  const ps=document.getElementById('pShip');ps.classList.add('ram-go');
+  setTimeout(()=>destroyEnemy(()=>{}),750);
+  setTimeout(()=>{
+    ps.classList.remove('ram-go');st.busy=0;ui();
+    show('sPen');let s=CFG.ramSec;
+    const iv=setInterval(()=>{
+      document.getElementById('timer').textContent=`00:${String(s).padStart(2,'0')}`;
+      if(s>0)sfx('tick');
+      if(--s<0){clearInterval(iv);win(CFG.pRam,'Победа тараном после ремонта.')}
+    },1000);
+  },1850);
+}
+
+function win(pts,txt){
+  sfx('win');
+  document.getElementById('wTitle').textContent='✅ ЦЕЛЬ УНИЧТОЖЕНА!';
+  document.getElementById('cBox').style.display='block';
+  document.getElementById('wSub').innerHTML=`${txt} <b>Начислено баллов: ${pts}</b>`;
+  document.getElementById('cVal').textContent=st.rev?CFG.revCode:CFG.code;
+  show('sWin');
+}
+
+function setShield(s){sfx('tick');localStorage.setItem('q_sh',s);st.sh=s;st.num++;localStorage.setItem('q_n',st.num);alert('Щит установлен! Передайте устройство следующему игроку.');init(0)}
+function startRev(){sfx('tick');const a=['anti-photon','anti-electron','meteor'];st.sh=a[Math.floor(Math.random()*3)];init(1)}
+function openSetup(){localStorage.removeItem('q_sh');localStorage.removeItem('q_n');st.num=1;document.getElementById('wTitle').textContent='⚙️ НАСТРОЙКА ПЕРЕД СТАРТОМ';document.getElementById('cBox').style.display='none';document.getElementById('wSub').textContent='Выберите начальный щит первого противника:';show('sWin')}
+
+st.sh?init(0):openSetup();
+</script>
+</body>
+</html>

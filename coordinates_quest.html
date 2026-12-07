@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Расшифровка звёздных координат — Этап квеста</title>
+<script src="https://telegram.org"></script>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{margin:0;padding:0;background:#070b14;color:#e2e8f0;min-height:100vh;overscroll-behavior:none}
+  body{display:flex;justify-content:center;align-items:flex-start;padding:10px}
+  .box{width:100%;max-width:540px;background:#101829;border:1px solid #1e2d4a;border-radius:14px;padding:12px}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e2d4a;padding-bottom:8px;margin-bottom:10px;gap:6px;flex-wrap:wrap}
+  h1{margin:0;font-size:1.02rem;color:#38bdf8}
+  .btn-sm{background:#1e293b;border:1px solid #334155;color:#e2e8f0;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:.78rem;font-weight:600;touch-action:manipulation}
+  .panel{background:#0b1120;border:1px solid #1e2d4a;border-radius:10px;padding:10px;margin-bottom:10px}
+  .panel h2{margin:0 0 6px;font-size:.9rem;color:#38bdf8}
+  canvas{width:100%;background:#04070f;border:1px solid #1e2d4a;border-radius:8px;display:block}
+  .slider-row{margin-top:8px}
+  .slider-row label{display:flex;justify-content:space-between;font-size:.8rem;color:#94a3b8;margin-bottom:2px}
+  input[type=range]{width:100%;height:34px;accent-color:#38bdf8;cursor:pointer;touch-action:pan-x}
+  .cipher-box{
+    margin-top:8px;padding:9px;border-radius:8px;background:#050811;
+    border:1px dashed #334155;font-family:monospace;font-size:.82rem;line-height:1.4
+  }
+  .cipher-box.unlocked{border-color:#10b981;background:#052e16}
+  .msg{padding:8px;border-radius:8px;background:#0b1120;border:1px solid #1e2d4a;font-size:.82rem;text-align:center}
+  .win-box{display:none;background:#064e3b;border:2px dashed #10b981;border-radius:12px;padding:12px;text-align:center;margin-top:10px}
+  .win-box.on{display:block}
+  .code{font-size:1.65rem;font-weight:800;color:#6ee7b7;letter-spacing:2px;margin:4px 0;user-select:all}
+  .b-copy{background:#059669;border:none;color:#fff;width:100%;margin-top:6px;padding:12px;border-radius:8px;font-size:.95rem;font-weight:700;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="top">
+    <h1>🌌 ЗВЁЗДНЫЕ КООРДИНАТЫ</h1>
+    <div style="display:flex;gap:5px">
+      <button class="btn-sm" id="sndBtn" onclick="toggleSnd()">🔊</button>
+      <button class="btn-sm" onclick="newMission()">🔄 Новый сигнал</button>
+    </div>
+  </div>
+
+  <!-- 1. Дешифратор сигнала -->
+  <div class="panel">
+    <h2>1. Настройка радиомаяка</h2>
+    <canvas id="waveCv" width="360" height="105"></canvas>
+
+    <div class="slider-row">
+      <label><span>Частота несущей (МГц)</span><b id="vFreq" style="color:#38bdf8">50</b></label>
+      <input type="range" id="sFreq" min="10" max="100" value="50" oninput="onTune()">
+    </div>
+    <div class="slider-row">
+      <label><span>Амплитуда модуляции</span><b id="vAmp" style="color:#38bdf8">50</b></label>
+      <input type="range" id="sAmp" min="15" max="90" value="50" oninput="onTune()">
+    </div>
+
+    <div class="cipher-box" id="cipherBox">
+      <span style="color:#f59e0b">🔒 СИГНАЛ ЗАШИФРОВАН</span><br>
+      Совместите синюю волну с красной, чтобы прочитать координаты прыжка.
+    </div>
+  </div>
+
+  <!-- 2. Звёздная карта -->
+  <div class="panel" style="margin-bottom:8px">
+    <h2>2. Карта сектора (нажмите на нужную звезду)</h2>
+    <canvas id="mapCv" width="400" height="310" style="touch-action:manipulation"></canvas>
+  </div>
+
+  <div class="msg" id="statusMsg">Шаг 1: Подкрутите ползунки частоты и амплитуды до совпадения волн.</div>
+
+  <div class="win-box" id="winBox">
+    <h2 style="margin:0;color:#6ee7b7;font-size:1.05rem">✅ КООРДИНАТЫ ПРЫЖКА ПОДТВЕРЖДЕНЫ!</h2>
+    <p style="margin:4px 0;color:#a7f3d0;font-size:.82rem">Секретный код перехода на следующий этап:</p>
+    <div class="code" id="codeVal">STAR-MAP-42</div>
+    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+  </div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+const CFG = {
+  secretCode: "STAR-MAP-42"
+};
+
+document.getElementById('codeVal').textContent = CFG.secretCode;
+
+const STARS_DATA = [
+  {name:"Альтаир-7",  sec:"A1", cls:"Голубой гигант",   color:"#38bdf8", x:65,  y:55},
+  {name:"Вега-Прайм", sec:"B1", cls:"Белый карлик",     color:"#f8fafc", x:195, y:48},
+  {name:"Ригель-9",   sec:"C1", cls:"Голубой гигант",   color:"#38bdf8", x:330, y:62},
+  {name:"Антарес",    sec:"A2", cls:"Красный сверхгигант",color:"#ef4444",x:75, y:155},
+  {name:"Сириус-Б",   sec:"B2", cls:"Жёлтая звезда",    color:"#facc15", x:185, y:148},
+  {name:"Процион",    sec:"C2", cls:"Белый карлик",     color:"#f8fafc", x:320, y:160},
+  {name:"Бетельгейзе",sec:"A3", cls:"Красный сверхгигант",color:"#ef4444",x:60, y:255},
+  {name:"Капелла",    sec:"B3", cls:"Жёлтая звезда",    color:"#facc15", x:205, y:250},
+  {name:"Денеб-Х",    sec:"C3", cls:"Голубой гигант",   color:"#38bdf8", x:335, y:248}
+];
+
+let targetFreq = 70, targetAmp = 60, unlocked = false, solved = false, targetStar = null;
+let phase = 0, sndOn = true, actx = null;
+
+function beep(freq, dur, type='sine') {
+  if (!sndOn) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.14, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur);
+}
+
+function toggleSnd() {
+  sndOn = !sndOn;
+  document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
+}
+
+function copyCode() {
+  const code = document.getElementById('codeVal').textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(code);
+  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+}
+
+function newMission() {
+  unlocked = false;
+  solved = false;
+  document.getElementById('winBox').classList.remove('on');
+  document.getElementById('copyBtn').textContent = '📋 Скопировать код для бота';
+  document.getElementById('cipherBox').classList.remove('unlocked');
+  document.getElementById('cipherBox').innerHTML = '<span style="color:#f59e0b">🔒 СИГНАЛ ЗАШИФРОВАН</span><br>Совместите синюю волну с красной, чтобы прочитать координаты прыжка.';
+  document.getElementById('statusMsg').innerHTML = 'Шаг 1: Подкрутите ползунки частоты и амплитуды до совпадения волн.';
+
+  targetFreq = Math.floor(20 + Math.random() * 70);
+  targetAmp = Math.floor(25 + Math.random() * 55);
+  document.getElementById('sFreq').value = 50;
+  document.getElementById('sAmp').value = 50;
+  document.getElementById('vFreq').textContent = '50';
+  document.getElementById('vAmp').textContent = '50';
+
+  targetStar = STARS_DATA[Math.floor(Math.random() * STARS_DATA.length)];
+}
+
+function onTune() {
+  const f = +document.getElementById('sFreq').value;
+  const a = +document.getElementById('sAmp').value;
+  document.getElementById('vFreq').textContent = f;
+  document.getElementById('vAmp').textContent = a;
+
+  if (!unlocked && Math.abs(f - targetFreq) <= 4 && Math.abs(a - targetAmp) <= 5) {
+    unlocked = true;
+    document.getElementById('sFreq').value = targetFreq;
+    document.getElementById('sAmp').value = targetAmp;
+    document.getElementById('vFreq').textContent = targetFreq;
+    document.getElementById('vAmp').textContent = targetAmp;
+    beep(880, 0.25, 'triangle');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+
+    const cb = document.getElementById('cipherBox');
+    cb.classList.add('unlocked');
+    cb.innerHTML = `
+      <span style="color:#10b981;font-weight:bold">🔓 ПЕРЕХВАТ РАСШИФРОВАН:</span><br>
+      • Сектор сетки: <b style="color:#38bdf8">${targetStar.sec}</b><br>
+      • Спектр звезды: <b style="color:${targetStar.color}">${targetStar.cls}</b><br>
+      • Координаты (X / Y): <b>${targetStar.x} : ${targetStar.y}</b>
+    `;
+    document.getElementById('statusMsg').innerHTML = 'Шаг 2: Нажмите на эту звезду на карте ниже!';
+  }
+}
+
+const wCv = document.getElementById('waveCv'), wCtx = wCv.getContext('2d');
+function drawWave() {
+  wCtx.clearRect(0, 0, 360, 105);
+  wCtx.strokeStyle = '#1e293b'; wCtx.lineWidth = 1;
+  wCtx.beginPath(); wCtx.moveTo(0, 52); wCtx.lineTo(360, 52); wCtx.stroke();
+
+  const uFreq = +document.getElementById('sFreq').value;
+  const uAmp = +document.getElementById('sAmp').value;
+
+  wCtx.strokeStyle = unlocked ? '#10b981' : '#ef4444';
+  wCtx.lineWidth = 2.5;
+  wCtx.beginPath();
+  for (let x = 0; x < 360; x++) {
+    const y = 52 + Math.sin(x * (targetFreq / 320) + phase) * (targetAmp * 0.52);
+    x === 0 ? wCtx.moveTo(x, y) : wCtx.lineTo(x, y);
+  }
+  wCtx.stroke();
+
+  if (!unlocked) {
+    wCtx.strokeStyle = '#38bdf8';
+    wCtx.lineWidth = 2;
+    wCtx.beginPath();
+    for (let x = 0; x < 360; x++) {
+      const y = 52 + Math.sin(x * (uFreq / 320) + phase) * (uAmp * 0.52);
+      x === 0 ? wCtx.moveTo(x, y) : wCtx.lineTo(x, y);
+    }
+    wCtx.stroke();
+  }
+  phase += 0.08;
+}
+
+const mCv = document.getElementById('mapCv'), mCtx = mCv.getContext('2d');
+function drawMap() {
+  mCtx.clearRect(0, 0, 400, 310);
+
+  mCtx.strokeStyle = '#334155'; mCtx.lineWidth = 1.5;
+  const cols = Array.of('A', 'B', 'C');
+  for (let c = 0; c < 3; c++) {
+    for (let r = 0; r < 3; r++) {
+      const x = c * 133, y = r * 103;
+      mCtx.strokeRect(x, y, 133, 103);
+      mCtx.fillStyle = '#ffffff';
+      mCtx.font = 'bold 18px monospace';
+      mCtx.fillText(`${cols[c]}${r+1}`, x + 10, y + 23);
+    }
+  }
+
+  STARS_DATA.forEach(s => {
+    mCtx.beginPath();
+    mCtx.arc(s.x, s.y, 8, 0, Math.PI * 2);
+    mCtx.fillStyle = s.color;
+    mCtx.fill();
+
+    if (solved && s === targetStar) {
+      mCtx.strokeStyle = '#10b981';
+      mCtx.lineWidth = 2.5;
+      mCtx.beginPath(); mCtx.arc(s.x, s.y, 16, 0, Math.PI * 2); mCtx.stroke();
+    }
+
+    mCtx.fillStyle = '#e2e8f0';
+    mCtx.font = 'bold 12px sans-serif';
+    mCtx.fillText(s.name, s.x - 28, s.y + 22);
+
+    mCtx.fillStyle = '#ffffff';
+    mCtx.font = 'bold 13px monospace';
+    mCtx.fillText(`[${s.x}:${s.y}]`, s.x - 32, s.y + 37);
+  });
+}
+
+mCv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (solved) return;
+  if (!unlocked) {
+    beep(180, 0.2, 'sawtooth');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('warning');
+    document.getElementById('statusMsg').innerHTML = '<b style="color:#f59e0b">⚠️ Сначала расшифруйте радиосигнал вверху!</b>';
+    return;
+  }
+  const rect = mCv.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (400 / rect.width);
+  const my = (e.clientY - rect.top) * (310 / rect.height);
+  const clicked = STARS_DATA.find(s => Math.hypot(s.x - mx, s.y - my) < 32);
+  if (!clicked) return;
+
+  if (clicked === targetStar) {
+    solved = true;
+    document.getElementById('statusMsg').innerHTML = `<b style="color:#10b981">🎯 Система ${clicked.name} захвачена! Гиперпрыжок готов.</b>`;
+    document.getElementById('winBox').classList.add('on');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    Array.of(523, 659, 784, 1046).forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle'), i * 100));
+  } else {
+    beep(160, 0.3, 'sawtooth');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+    document.getElementById('statusMsg').innerHTML = `<b style="color:#ef4444">❌ Ошибка: ${clicked.name} (${clicked.sec}, ${clicked.cls}) не совпадает с сигналом маяка!</b>`;
+  }
+});
+
+function loop() { drawWave(); drawMap(); requestAnimationFrame(loop); }
+newMission();
+loop();
+</script>
+</body>
+</html>

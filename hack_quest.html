@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Взлом бортового компьютера — Этап квеста</title>
+<script src="https://telegram.org"></script>
+<style>
+  *{box-sizing:border-box;font-family:'Courier New',Courier,monospace;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{margin:0;padding:0;background:#040807;color:#34d399;min-height:100vh;overscroll-behavior:none}
+  body{display:flex;justify-content:center;align-items:flex-start;padding:10px}
+  .box{width:100%;max-width:520px;background:#071310;border:2px solid #059669;border-radius:12px;padding:14px;box-shadow:0 0 25px rgba(16,185,129,.15)}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #065f46;padding-bottom:8px;margin-bottom:10px;gap:6px;flex-wrap:wrap}
+  h1{margin:0;font-size:1rem;color:#6ee7b7}
+  .btn-sm{background:#064e3b;border:1px solid #10b981;color:#a7f3d0;padding:7px 10px;border-radius:6px;cursor:pointer;font-size:.78rem;font-weight:bold;touch-action:manipulation}
+  .stage{background:#030a08;border:1px solid #065f46;border-radius:10px;padding:12px;margin-bottom:10px}
+  .stage h2{margin:0 0 8px;font-size:.88rem;color:#38bdf8;line-height:1.3}
+  .bar-wrap{position:relative;height:38px;background:#020605;border:2px solid #065f46;border-radius:8px;overflow:hidden;margin:8px 0}
+  .target-zone{position:absolute;top:0;bottom:0;background:rgba(16,185,129,.35);border-left:2px solid #10b981;border-right:2px solid #10b981}
+  .cursor{position:absolute;top:0;bottom:0;width:6px;background:#f59e0b;box-shadow:0 0 10px #f59e0b}
+  .dots{display:flex;gap:8px;margin-bottom:8px}
+  .dot{flex:1;height:10px;border-radius:4px;background:#064e3b}
+  .dot.on{background:#10b981;box-shadow:0 0 8px #10b981}
+  .big-btn{
+    width:100%;padding:15px;background:#059669;border:none;border-radius:8px;
+    color:#fff;font-size:1rem;font-weight:bold;cursor:pointer;letter-spacing:1px;touch-action:manipulation
+  }
+  .big-btn:active:not(:disabled){background:#10b981;transform:scale(.98)}
+  .big-btn:disabled{opacity:.35;cursor:not-allowed}
+
+  .code-slots{display:flex;justify-content:center;gap:8px;margin:8px 0}
+  .slot{
+    width:48px;height:52px;border:2px solid #059669;border-radius:8px;
+    background:#020605;font-size:1.65rem;font-weight:bold;color:#6ee7b7;
+    display:flex;justify-content:center;align-items:center
+  }
+  .numpad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+  .nbtn{
+    background:#064e3b;border:1px solid #059669;color:#ecfdf5;
+    padding:12px 0;border-radius:8px;font-size:1.1rem;font-weight:bold;cursor:pointer;touch-action:manipulation
+  }
+  .nbtn:active:not(:disabled){background:#10b981;transform:scale(.96)}
+  .nbtn:disabled{opacity:.3;cursor:not-allowed}
+  .history{max-height:125px;overflow-y:auto;margin-top:8px;display:flex;flex-direction:column;gap:5px}
+  .h-row{display:flex;align-items:center;justify-content:space-between;background:#020605;padding:6px 8px;border-radius:6px;border:1px solid #064e3b;font-size:.8rem}
+  .h-digits{display:flex;gap:4px}
+  .hd{width:24px;height:24px;border-radius:4px;display:flex;justify-content:center;align-items:center;font-weight:bold;color:#fff}
+  .hd-g{background:#059669}.hd-y{background:#d97706}.hd-n{background:#334155;color:#94a3b8}
+
+  .win-box{display:none;background:#064e3b;border:2px dashed #34d399;border-radius:10px;padding:12px;text-align:center;margin-top:10px}
+  .win-box.on{display:block}
+  .secret{font-size:1.6rem;font-weight:800;color:#ffffff;letter-spacing:2px;margin:6px 0;user-select:all}
+  .b-copy{background:#10b981;border:none;color:#022c22;width:100%;margin-top:6px;padding:12px;border-radius:8px;font-size:.95rem;font-weight:800;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="top">
+    <h1>💻 ВЗЛОМ ТЕРМИНАЛА</h1>
+    <div style="display:flex;gap:5px">
+      <button class="btn-sm" id="sndBtn" onclick="toggleSnd()">🔊</button>
+      <button class="btn-sm" onclick="initHack()">🔄 СБРОС</button>
+    </div>
+  </div>
+
+  <!-- УРОВЕНЬ 1: ПЕРЕХВАТ ПАКЕТОВ -->
+  <div class="stage" id="st1">
+    <h2>ЭТАП 1: ПОЙМАЙТЕ 3 ПАКЕТА В ЗЕЛЁНОЙ ЗОНЕ</h2>
+    <div class="dots"><div class="dot" id="d0"></div><div class="dot" id="d1"></div><div class="dot" id="d2"></div></div>
+    <div class="bar-wrap">
+      <div class="target-zone" id="tZone"></div>
+      <div class="cursor" id="cursor"></div>
+    </div>
+    <button class="big-btn" id="capBtn" onpointerdown="capturePacket(event)">⚡ ЗАХВАТИТЬ ПАКЕТ</button>
+  </div>
+
+  <!-- УРОВЕНЬ 2: ПОДБОР PIN-КОДА -->
+  <div class="stage" id="st2" style="opacity:.45;margin-bottom:0">
+    <h2>ЭТАП 2: ПОДБОР 4-ЗНАЧНОГО КОДА (<span id="attLeft">6</span> ПОПЫТОК)</h2>
+    <div style="font-size:.75rem;color:#94a3b8;margin-bottom:4px">
+      <b style="color:#10b981">Зелёный</b> = на месте | <b style="color:#f59e0b">Жёлтый</b> = не на месте
+    </div>
+    <div class="code-slots">
+      <div class="slot" id="sl0">_</div>
+      <div class="slot" id="sl1">_</div>
+      <div class="slot" id="sl2">_</div>
+      <div class="slot" id="sl3">_</div>
+    </div>
+    <div class="numpad" id="numpad"></div>
+    <div class="history" id="hist"></div>
+  </div>
+
+  <div class="win-box" id="winBox">
+    <h2 style="margin:0;color:#6ee7b7;font-size:1.05rem">🔓 ДОСТУП РАЗРЕШЁН! ЗАЩИТА СНЯТА</h2>
+    <p style="margin:4px 0;color:#a7f3d0;font-size:.82rem">Секретный код перехода на следующий этап:</p>
+    <div class="secret" id="codeVal">ACCESS-GRANTED-99</div>
+    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+  </div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+const CFG = {
+  secretCode: "ACCESS-GRANTED-99",
+  maxAttempts: 6,
+  baseSpeed: 0.75,
+  speedStep: 0.18
+};
+
+document.getElementById('codeVal').textContent = CFG.secretCode;
+
+let packets = 0, curX = 0, dir = 1, speed = CFG.baseSpeed, zoneStart = 35, zoneWidth = 26;
+let pin = [], guess = [], attempts = CFG.maxAttempts, phase = 1, sndOn = true, actx = null;
+
+function beep(freq, dur, type='square') {
+  if (!sndOn) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.type = type; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0.1, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur);
+}
+
+function toggleSnd() {
+  sndOn = !sndOn;
+  document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
+}
+
+function copyCode() {
+  const code = document.getElementById('codeVal').textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(code);
+  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+}
+
+const pad = document.getElementById('numpad');
+const padKeys = Array.from({length: 9}, (_, i) => i + 1).concat('⌫', 0, 'ВВОД');
+padKeys.forEach(k => {
+  const b = document.createElement('button');
+  b.className = 'nbtn';
+  b.textContent = k;
+  b.onpointerdown = (e) => { e.preventDefault(); pressKey(k); };
+  pad.appendChild(b);
+});
+
+function setPadEnabled(en) {
+  document.querySelectorAll('.nbtn').forEach(b => b.disabled = !en);
+}
+
+function randomizeZone() {
+  zoneWidth = 28 - packets * 3;
+  zoneStart = 12 + Math.random() * (76 - zoneWidth);
+  const z = document.getElementById('tZone');
+  z.style.left = zoneStart + '%';
+  z.style.width = zoneWidth + '%';
+  speed = CFG.baseSpeed + packets * CFG.speedStep;
+}
+
+function initHack() {
+  packets = 0; phase = 1; guess = []; attempts = CFG.maxAttempts;
+  for (let i = 0; i < 3; i++) document.getElementById('d' + i).classList.remove('on');
+  document.getElementById('capBtn').disabled = false;
+  document.getElementById('st1').style.opacity = '1';
+  document.getElementById('st2').style.opacity = '0.45';
+  document.getElementById('winBox').classList.remove('on');
+  document.getElementById('copyBtn').textContent = '📋 Скопировать код для бота';
+  document.getElementById('hist').innerHTML = '';
+  document.getElementById('attLeft').textContent = attempts;
+  setPadEnabled(false);
+  updateSlots();
+  randomizeZone();
+
+  const nums = Array.from({length: 10}, (_, i) => i);
+  pin = [];
+  for (let i = 0; i < 4; i++) {
+    const idx = Math.floor(Math.random() * nums.length);
+    pin.push(nums.splice(idx, 1).shift());
+  }
+}
+
+function capturePacket(e) {
+  if (e) e.preventDefault();
+  if (phase !== 1) return;
+  if (curX >= zoneStart - 2 && curX <= zoneStart + zoneWidth + 2) {
+    document.getElementById('d' + packets).classList.add('on');
+    packets++;
+    beep(660 + packets * 140, 0.15, 'triangle');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+    if (packets >= 3) {
+      phase = 2;
+      document.getElementById('capBtn').disabled = true;
+      document.getElementById('st1').style.opacity = '0.5';
+      document.getElementById('st2').style.opacity = '1';
+      setPadEnabled(true);
+    } else {
+      randomizeZone();
+    }
+  } else {
+    beep(150, 0.25, 'sawtooth');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+    packets = 0;
+    for (let i = 0; i < 3; i++) document.getElementById('d' + i).classList.remove('on');
+    randomizeZone();
+  }
+}
+
+function updateSlots() {
+  for (let i = 0; i < 4; i++) {
+    document.getElementById('sl' + i).textContent = guess[i] !== undefined ? guess[i] : '_';
+  }
+}
+
+function pressKey(k) {
+  if (phase !== 2) return;
+  if (k === '⌫') {
+    guess.pop();
+    beep(400, 0.06);
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+    updateSlots();
+  } else if (k === 'ВВОД') {
+    if (guess.length < 4) { beep(180, 0.15, 'sawtooth'); return; }
+    checkPin();
+  } else if (typeof k === 'number' && guess.length < 4 && !guess.includes(k)) {
+    guess.push(k);
+    beep(580, 0.07);
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+    updateSlots();
+  }
+}
+
+function checkPin() {
+  let exact = 0;
+  const row = document.createElement('div');
+  row.className = 'h-row';
+
+  const digitsDiv = document.createElement('div');
+  digitsDiv.className = 'h-digits';
+
+  guess.forEach((d, i) => {
+    const span = document.createElement('span');
+    span.className = 'hd ';
+    if (d === pin[i]) { span.classList.add('hd-g'); exact++; }
+    else if (pin.includes(d)) { span.classList.add('hd-y'); }
+    else { span.classList.add('hd-n'); }
+    span.textContent = d;
+    digitsDiv.appendChild(span);
+  });
+
+  attempts--;
+  document.getElementById('attLeft').textContent = attempts;
+
+  const info = document.createElement('span');
+  info.textContent = exact === 4 ? 'КОД ПРИНЯТ' : `Осталось: ${attempts}`;
+  row.appendChild(digitsDiv);
+  row.appendChild(info);
+  document.getElementById('hist').prepend(row);
+
+  if (exact === 4) {
+    phase = 3;
+    setPadEnabled(false);
+    document.getElementById('winBox').classList.add('on');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    Array.of(523, 659, 784, 1046).forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle'), i * 100));
+  } else if (attempts <= 0) {
+    beep(130, 0.4, 'sawtooth');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+    const msg = `ТРЕВОГА! Попытки исчерпаны. Код был: ${pin.join('')}. Перезапуск...`;
+    if (tg && tg.showAlert) { tg.showAlert(msg, initHack); } else { alert(msg); initHack(); }
+  } else {
+    beep(320, 0.14);
+    guess = [];
+    updateSlots();
+  }
+}
+
+window.addEventListener('keydown', e => {
+  if (phase === 1 && e.code === 'Space') { e.preventDefault(); capturePacket(); }
+  if (phase === 2) {
+    if (e.key >= '0' && e.key <= '9') pressKey(Number(e.key));
+    if (e.key === 'Backspace') pressKey('⌫');
+    if (e.key === 'Enter') pressKey('ВВОД');
+  }
+});
+
+function animCursor() {
+  if (phase === 1) {
+    curX += dir * speed;
+    if (curX >= 98) { curX = 98; dir = -1; }
+    if (curX <= 0) { curX = 0; dir = 1; }
+    document.getElementById('cursor').style.left = curX + '%';
+  }
+  requestAnimationFrame(animCursor);
+}
+
+initHack();
+animCursor();
+</script>
+</body>
+</html>
