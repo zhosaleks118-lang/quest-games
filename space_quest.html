@@ -100,7 +100,7 @@
     <div class="log" id="log"></div>
   </div>
 
-  <div id="sPen" class="scr">
+   <div id="sPen" class="scr">
     <div class="pen">
       <h2 style="margin:0;color:#fca5a5">⚠️ ТАРАН: КОРАБЛЬ НА РЕМОНТЕ</h2>
       <p>Дождитесь окончания штрафа, чтобы получить код:</p>
@@ -111,9 +111,13 @@
   <div id="sWin" class="scr">
     <h2 id="wTitle" style="margin:0 0 6px;color:#10b981">✅ ЦЕЛЬ УНИЧТОЖЕНА!</h2>
     <p id="wSub" style="margin:0;color:#94a3b8"></p>
-    <div class="code" id="cBox">СЕКРЕТНЫЙ КОД ПЕРЕХОДА:<b id="cVal">ORBITA-2026</b></div>
-    <p style="margin:10px 0 6px;font-weight:600">🛡️ Выберите щит вашего корабля для следующего игрока:</p>
-    <div class="grid">
+    <div class="code" id="cBox" style="user-select:all;-webkit-user-select:all;">
+      СЕКРЕТНЫЙ КОД ПЕРЕХОДА:
+      <b id="cVal" onclick="copyCode()" style="cursor:pointer;user-select:all;-webkit-user-select:all;">ORBITA-2026</b>
+      <button id="copyBtn" onclick="copyCode()" style="margin-top:10px;background:#10b981;color:#03150e;padding:8px 16px;font-size:0.85rem;border-radius:6px;font-weight:700;">📋 Скопировать код</button>
+    </div>
+    <p id="shPrompt" style="margin:10px 0 6px;font-weight:600">🛡️ Выберите щит вашего корабля для следующего игрока:</p>
+    <div class="grid" id="shGrid">
       <div class="card" onclick="setShield('anti-photon')"><h3>🟠 Антифотонный</h3><p>Держит фотонную, пробивается электронной.</p></div>
       <div class="card" onclick="setShield('anti-electron')"><h3>🟣 Антиэлектронный</h3><p>Держит электронную, пробивается фотонной.</p></div>
       <div class="card" onclick="setShield('meteor')"><h3>☄️ Метеоритный экран</h3><p>Держит все ракеты, но 25% шанс сбития метеоритом.</p></div>
@@ -123,7 +127,7 @@
 
 <script>
 const CFG={code:"ORBITA-2026",revCode:"REVENGE-100",ramSec:30,p1:100,p2:60,pRam:40,meteorChance:0.25};
-let st={sh:localStorage.getItem('q_sh')||'',num:+(localStorage.getItem('q_n')||1),ph:1,el:1,try:0,mChk:0,rev:0,snd:1,busy:0};
+let st={sh:localStorage.getItem('q_sh')||'',num:+(localStorage.getItem('q_n')||1),ph:1,el:1,try:0,mChk:0,rev:0,snd:1,busy:0,winMode:0};
 
 let actx=null;
 function sfx(type){
@@ -141,6 +145,23 @@ function sfx(type){
   else if(type==='win'){[523,659,784,1046].forEach((f,i)=>{const o2=actx.createOscillator(),g2=actx.createGain();o2.connect(g2);g2.connect(actx.destination);o2.type='triangle';o2.frequency.setValueAtTime(f,t+i*0.1);g2.gain.setValueAtTime(0.2,t+i*0.1);g2.gain.exponentialRampToValueAtTime(0.01,t+i*0.1+0.3);o2.start(t+i*0.1);o2.stop(t+i*0.1+0.3)})}
 }
 
+function copyCode(){
+  const txt=document.getElementById('cVal').textContent.trim();
+  const btn=document.getElementById('copyBtn');
+  const ok=()=>{sfx('tick');btn.textContent='✅ Скопировано в буфер!';btn.style.background='#38bdf8';setTimeout(()=>{btn.textContent='📋 Скопировать код';btn.style.background='#10b981'},2500)};
+  if(navigator.clipboard&&window.isSecureContext){
+    navigator.clipboard.writeText(txt).then(ok).catch(()=>fallbackCopy(txt,ok));
+  }else{fallbackCopy(txt,ok)}
+}
+
+function fallbackCopy(txt,cb){
+  const ta=document.createElement('textarea');
+  ta.value=txt;ta.style.position='fixed';ta.style.left='-9999px';
+  document.body.appendChild(ta);ta.focus();ta.select();
+  try{document.execCommand('copy');cb()}catch(e){alert('Скопируйте код вручную: '+txt)}
+  document.body.removeChild(ta);
+}
+
 function toggleSnd(){st.snd=st.snd?0:1;document.getElementById('sndBtn').textContent=st.snd?'🔊 Звук':'🔇 Без звука';if(st.snd)sfx('tick')}
 const show=id=>{document.querySelectorAll('.scr').forEach(e=>e.classList.remove('on'));document.getElementById(id).classList.add('on')};
 const addLog=(t,c='#e2e8f0')=>{const l=document.getElementById('log');l.innerHTML+=`<p style="color:${c}">${t}</p>`;l.scrollTop=l.scrollHeight};
@@ -153,7 +174,7 @@ function ui(){
 }
 
 function init(rev=0){
-  Object.assign(st,{ph:1,el:1,try:0,mChk:0,rev,busy:0});
+  Object.assign(st,{ph:1,el:1,try:0,mChk:0,rev,busy:0,winMode:0});
   document.getElementById('log').innerHTML='';
   document.getElementById('eWrap').classList.remove('broken');
   document.getElementById('boomFx').classList.remove('boom-on');
@@ -222,16 +243,33 @@ function ram(){
 
 function win(pts,txt){
   sfx('win');
+  st.winMode=1;
   document.getElementById('wTitle').textContent='✅ ЦЕЛЬ УНИЧТОЖЕНА!';
-  document.getElementById('cBox').style.display='block';
+  document.getElementById('cBox').style.display='none';
+  document.getElementById('shPrompt').textContent='🛡️ Сначала выберите щит для следующего игрока, чтобы открыть код:';
   document.getElementById('wSub').innerHTML=`${txt} <b>Начислено баллов: ${pts}</b>`;
   document.getElementById('cVal').textContent=st.rev?CFG.revCode:CFG.code;
   show('sWin');
 }
 
-function setShield(s){sfx('tick');localStorage.setItem('q_sh',s);st.sh=s;st.num++;localStorage.setItem('q_n',st.num);alert('Щит установлен! Передайте устройство следующему игроку.');init(0)}
+function setShield(s){
+  sfx('tick');
+  localStorage.setItem('q_sh',s);
+  st.sh=s;
+  st.num++;
+  localStorage.setItem('q_n',st.num);
+  if(st.winMode){
+    st.winMode=0;
+    document.getElementById('cBox').style.display='block';
+    document.getElementById('shPrompt').textContent='✅ Щит установлен! Скопируйте код выше и вставьте его в бот:';
+    copyCode();
+  }else{
+    init(0);
+  }
+}
+
 function startRev(){sfx('tick');const a=['anti-photon','anti-electron','meteor'];st.sh=a[Math.floor(Math.random()*3)];init(1)}
-function openSetup(){localStorage.removeItem('q_sh');localStorage.removeItem('q_n');st.num=1;document.getElementById('wTitle').textContent='⚙️ НАСТРОЙКА ПЕРЕД СТАРТОМ';document.getElementById('cBox').style.display='none';document.getElementById('wSub').textContent='Выберите начальный щит первого противника:';show('sWin')}
+function openSetup(){st.winMode=0;localStorage.removeItem('q_sh');localStorage.removeItem('q_n');st.num=1;document.getElementById('wTitle').textContent='⚙️ НАСТРОЙКА ПЕРЕД СТАРТОМ';document.getElementById('cBox').style.display='none';document.getElementById('shPrompt').textContent='Выберите начальный щит первого противника:';document.getElementById('wSub').textContent='';show('sWin')}
 
 st.sh?init(0):openSetup();
 </script>
