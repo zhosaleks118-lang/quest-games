@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Цирк: Подкидная доска</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background: #1a0b2e;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 15px;
+            background: #2d144d;
+            border-bottom: 2px solid #f59e0b;
+            font-size: 16px;
+            font-weight: bold;
+            z-index: 10;
+        }
+        .badge {
+            background: #4c1d95;
+            padding: 4px 10px;
+            border-radius: 12px;
+            border: 1px solid #f59e0b;
+            color: #fde68a;
+        }
+        #game-container {
+            flex: 1;
+            position: relative;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #controls {
+            display: flex;
+            padding: 12px 15px 25px 15px;
+            background: #2d144d;
+            border-top: 2px solid #f59e0b;
+            z-index: 10;
+        }
+        #jump-btn {
+            width: 100%;
+            height: 75px;
+            border: none;
+            border-radius: 18px;
+            font-size: 22px;
+            font-weight: bold;
+            color: #fff;
+            background: linear-gradient(180deg, #10b981, #047857);
+            box-shadow: 0 5px 0 rgba(0,0,0,0.4);
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            transition: transform 0.05s, box-shadow 0.05s;
+        }
+        #jump-btn:active, #jump-btn.active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 rgba(0,0,0,0.4);
+            filter: brightness(1.15);
+        }
+        #jump-btn:disabled {
+            background: #475569;
+            color: #94a3b8;
+            box-shadow: none;
+            transform: translateY(2px);
+        }
+        .sub-text {
+            font-size: 13px;
+            font-weight: normal;
+            opacity: 0.9;
+            margin-top: 2px;
+        }
+        #overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(20, 8, 36, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 20px;
+            z-index: 20;
+        }
+        #overlay h1 {
+            color: #fbbf24;
+            font-size: 26px;
+            margin-bottom: 10px;
+        }
+        #overlay p {
+            font-size: 15px;
+            line-height: 1.5;
+            max-width: 320px;
+            color: #e2e8f0;
+            margin-bottom: 20px;
+        }
+        .action-btn {
+            background: linear-gradient(180deg, #f59e0b, #d97706);
+            color: #1a0b2e;
+            border: none;
+            padding: 15px 35px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(245, 158, 11, 0.4);
+            margin-bottom: 10px;
+        }
+        #send-tg-btn {
+            background: #2481cc;
+            color: white;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <div>Очки: <span id="score" class="badge">0</span></div>
+        <div>Уровень: <span id="level" class="badge">1</span></div>
+        <div>Попытки: <span id="lives" class="badge">❤️❤️❤️</span></div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="overlay">
+            <h1 id="overlay-title">🎪 Подкидная доска</h1>
+            <p id="overlay-desc">По арене скачет лошадь. Нажмите «ПРЫЖОК» с правильным упреждением: двое акробатов прыгнут на качелю и подбросят девушку прямо в седло!</p>
+            <button id="start-btn" class="action-btn">НАЧАТЬ НОМЕР</button>
+            <button id="send-tg-btn" class="action-btn">ОТПРАВИТЬ РЕЗУЛЬТАТ В БОТ</button>
+        </div>
+    </div>
+
+    <div id="controls">
+        <button id="jump-btn">
+            <span>🤸‍♂️ ПРЫЖОК АКРОБАТОВ!</span>
+            <span class="sub-text">Рассчитайте упреждение под лошадь</span>
+        </button>
+    </div>
+
+    <script>
+        const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+        if (tg) {
+            tg.ready();
+            tg.expand();
+        }
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const levelEl = document.getElementById('level');
+        const livesEl = document.getElementById('lives');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+        const sendTgBtn = document.getElementById('send-tg-btn');
+        const jumpBtn = document.getElementById('jump-btn');
+
+        let width, height;
+        let gameState = 'MENU'; // MENU, READY, GUYS_JUMPING, GIRL_FLYING, RESULT, GAMEOVER
+        let score = 0;
+        let level = 1;
+        let lives = 3;
+        let lastTime = 0;
+        let stateTimer = 0;
+        let resultMessage = '';
+        let resultColor = '#fff';
+        let particles = [];
+
+        // Звуки (Web Audio API)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === 'jump') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(480, now + 0.25);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            } else if (type === 'launch') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(300, now);
+                osc.frequency.exponentialRampToValueAtTime(750, now + 0.35);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.35);
+                osc.start(now);
+                osc.stop(now + 0.35);
+            } else if (type === 'win') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(523, now);
+                osc.frequency.setValueAtTime(659, now + 0.1);
+                osc.frequency.setValueAtTime(784, now + 0.2);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            } else if (type === 'miss') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(180, now);
+                osc.frequency.exponentialRampToValueAtTime(70, now + 0.3);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            }
+        }
+
+        function haptic(style) {
+            if (tg && tg.HapticFeedback) {
+                if (style === 'error') tg.HapticFeedback.notificationOccurred('error');
+                else if (style === 'success') tg.HapticFeedback.notificationOccurred('success');
+                else tg.HapticFeedback.impactOccurred(style);
+            }
+        }
+
+        function resize() {
+            const container = document.getElementById('game-container');
+            width = canvas.width = container.clientWidth;
+            height = canvas.height = container.clientHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+        // Объекты сцены
+        let horse = { angle: Math.PI, speed: 1.5 };
+        let seesawAngle = -0.25; // Наклон качели (отрицательный = левый край внизу)
+        let guys = { progress: 0, x: 0, y: 0 };
+        let girl = { progress: 0, x: 0, y: 0, rot: 0, onHorse: false };
+
+        function getLayout() {
+            const cx = width / 2;
+            const cy = height * 0.56;
+            const rx = Math.min(width * 0.43, 185);
+            const ry = Math.min(height * 0.25, 115);
+            // Точка приземления — левый край овала арены
+            const targetX = cx - rx;
+            const targetY = cy;
+            return { cx, cy, rx, ry, targetX, targetY };
+        }
+
+        function resetRound() {
+            const lay = getLayout();
+            gameState = 'READY';
+            seesawAngle = -0.26;
+            guys = { progress: 0, x: lay.cx + 95, y: lay.cy - 48 };
+            girl = { progress: 0, x: lay.cx - 52, y: lay.cy + 12, rot: 0, onHorse: false };
+            resultMessage = '';
+            jumpBtn.disabled = false;
+            // Скорость лошади растёт с уровнем
+            horse.speed = 1.45 + (level - 1) * 0.22;
+        }
+
+        function startGame() {
+            score = 0;
+            level = 1;
+            lives = 3;
+            particles = [];
+            horse.angle = Math.PI * 0.3;
+            overlay.style.display = 'none';
+            sendTgBtn.style.display = 'none';
+            updateUI();
+            resetRound();
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function triggerJump() {
+            if (gameState !== 'READY') return;
+            gameState = 'GUYS_JUMPING';
+            stateTimer = 0;
+            jumpBtn.disabled = true;
+            playSound('jump');
+            haptic('medium');
+        }
+
+        function createParticles(x, y, color, count = 16) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 260,
+                    vy: (Math.random() - 0.5) * 260 - 40,
+                    life: 0.6,
+                    color
+                });
+            }
+        }
+
+        function updateUI() {
+            scoreEl.textContent = score;
+            levelEl.textContent = level;
+            livesEl.textContent = '❤️'.repeat(Math.max(0, lives));
+        }
+
+        function endGame() {
+            gameState = 'GAMEOVER';
+            overlayTitle.textContent = '🎪 Номер завершён!';
+            overlayDesc.innerHTML = `Ваш счёт: <b>${score}</b> очков<br>Достигнутый уровень: <b>${level}</b>`;
+            startBtn.textContent = 'ВЫСТУПИТЬ СНОВА';
+            overlay.style.display = 'flex';
+            if (tg && tg.platform && tg.platform !== 'unknown') {
+                sendTgBtn.style.display = 'inline-block';
+            }
+        }
+
+        sendTgBtn.addEventListener('click', () => {
+            if (tg) {
+                tg.sendData(JSON.stringify({
+                    game: 'circus_seesaw',
+                    score: score,
+                    level: level
+                }));
+            }
+        });
+
+        function update(dt) {
+            const lay = getLayout();
+
+            // Движение лошади по эллипсу арены (по часовой стрелке)
+            horse.angle = (horse.angle + horse.speed * dt) % (Math.PI * 2);
+            const horseX = lay.cx + Math.cos(horse.angle) * lay.rx;
+            const horseY = lay.cy + Math.sin(horse.angle) * lay.ry;
+
+            if (gameState === 'READY') {
+                girl.x = lay.cx - 52;
+                girl.y = lay.cy + 13;
+                guys.x = lay.cx + 92;
+                guys.y = lay.cy - 48;
+            } 
+            else if (gameState === 'GUYS_JUMPING') {
+                // Длительность прыжка парней на доску: 0.42 сек
+                const duration = 0.42;
+                stateTimer += dt;
+                const t = Math.min(stateTimer / duration, 1);
+
+                const startX = lay.cx + 92, startY = lay.cy - 48;
+                const endX = lay.cx + 50, endY = lay.cy + 10;
+                guys.x = startX + (endX - startX) * t;
+                guys.y = startY + (endY - startY) * t - Math.sin(t * Math.PI) * 45;
+
+                if (t >= 1) {
+                    // Удар по правой стороне качели -> запуск девушки
+                    seesawAngle = 0.26;
+                    gameState = 'GIRL_FLYING';
+                    stateTimer = 0;
+                    playSound('launch');
+                    haptic('heavy');
+                    createParticles(endX, endY, '#fbbf24', 10);
+                }
+            } 
+            else if (gameState === 'GIRL_FLYING') {
+                // Длительность полёта девушки до седла: 0.78 сек
+                const duration = 0.78;
+                stateTimer += dt;
+                const t = Math.min(stateTimer / duration, 1);
+
+                const startX = lay.cx - 52, startY = lay.cy - 10;
+                const endX = lay.targetX, endY = lay.targetY - 22;
+
+                girl.x = startX + (endX - startX) * t;
+                // Высокая дуга полёта вверх
+                girl.y = startY + (endY - startY) * t - Math.sin(t * Math.PI) * 145;
+                // Двойное сальто в воздухе
+                girl.rot = -t * Math.PI * 4;
+
+                if (t >= 1) {
+                    girl.rot = 0;
+                    // Проверяем расстояние от точки приземления до спины лошади
+                    const dist = Math.hypot(horseX - lay.targetX, (horseY - 22) - endY);
+                    
+                    if (dist <= 38) {
+                        // Успешное приземление на лошадь!
+                        girl.onHorse = true;
+                        score += 10 * level;
+                        level++;
+                        resultMessage = 'БРАВО! ТОЧНО В СЕДЛО!';
+                        resultColor = '#34d399';
+                        playSound('win');
+                        haptic('success');
+                        createParticles(lay.targetX, lay.targetY - 20, '#34d399', 25);
+                    } else {
+                        // Промах (рано или поздно)
+                        lives--;
+                        // Определяем, рано или поздно нажал игрок
+                        const isBefore = Math.sin(horse.angle) > 0;
+                        resultMessage = isBefore ? 'РАНО! Лошадь ещё не добежала' : 'ПОЗДНО! Лошадь уже убежала';
+                        resultColor = '#f87171';
+                        playSound('miss');
+                        haptic('error');
+                        createParticles(lay.targetX, lay.targetY, '#ef4444', 18);
+                    }
+                    updateUI();
+                    gameState = 'RESULT';
+                    stateTimer = 0;
+                }
+            } 
+            else if (gameState === 'RESULT') {
+                stateTimer += dt;
+                if (girl.onHorse) {
+                    girl.x = horseX;
+                    girl.y = horseY - 22;
+                } else {
+                    // Девушка приземлилась на опилки арены
+                    girl.y = lay.targetY + 5;
+                }
+
+                if (stateTimer >= 1.5) {
+                    if (lives <= 0) {
+                        endGame();
+                    } else {
+                        resetRound();
+                    }
+                }
+            }
+
+            // Обновление частиц
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function drawPerson(x, y, color, isGirl = false, rot = 0) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(rot);
+
+            // Тело
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            if (isGirl) {
+                // Юбочка гимнастки
+                ctx.moveTo(0, -14);
+                ctx.lineTo(-9, 4);
+                ctx.lineTo(9, 4);
+                ctx.closePath();
+            } else {
+                ctx.roundRect(-6, -15, 12, 18, 3);
+            }
+            ctx.fill();
+
+            // Ноги
+            ctx.strokeStyle = '#fde68a';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(-3, 4); ctx.lineTo(-4, 14);
+            ctx.moveTo(3, 4); ctx.lineTo(4, 14);
+            ctx.stroke();
+
+            // Руки вверх
+            ctx.beginPath();
+            ctx.moveTo(-5, -12); ctx.lineTo(-11, -22);
+            ctx.moveTo(5, -12); ctx.lineTo(11, -22);
+            ctx.stroke();
+
+            // Голова
+            ctx.fillStyle = '#fde68a';
+            ctx.beginPath();
+            ctx.arc(0, -21, 5.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawHorse(x, y, angle) {
+            ctx.save();
+            ctx.translate(x, y);
+            // Направление движения лошади (влево по верхней дуге, вправо по нижней)
+            const dir = Math.sin(angle) < 0 ? 1 : -1;
+            ctx.scale(dir, 1);
+
+            // Тень на опилках
+            ctx.fillStyle = 'rgba(0,0,0,0.3)';
+            ctx.beginPath();
+            ctx.ellipse(0, 12, 24, 6, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Анимация бега ног
+            const gallop = Math.sin(angle * 12) * 6;
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(-12, 0); ctx.lineTo(-15 - gallop, 12);
+            ctx.moveTo(12, 0); ctx.lineTo(15 + gallop, 12);
+            ctx.stroke();
+
+            // Туловище лошади
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.ellipse(0, -5, 22, 11, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Шея и голова
+            ctx.beginPath();
+            ctx.moveTo(14, -8);
+            ctx.lineTo(24, -22);
+            ctx.lineTo(31, -16);
+            ctx.lineTo(20, -2);
+            ctx.closePath();
+            ctx.fill();
+
+            // Грива и хвост
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(-22, -6, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Красное седло-попона (цель для приземления!)
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.roundRect(-9, -16, 18, 8, 3);
+            ctx.fill();
+            ctx.strokeStyle = '#fbbf24';
+            ctx.lineWidth = 1.5;
+            ctx.strokeRect(-9, -16, 18, 8);
+
+            ctx.restore();
+        }
+
+        function draw() {
+            const lay = getLayout();
+            ctx.clearRect(0, 0, width, height);
+
+            // Фон купола
+            ctx.fillStyle = '#1e0b36';
+            ctx.fillRect(0, 0, width, height);
+
+            // Арена цирка (овал)
+            ctx.fillStyle = '#78350f';
+            ctx.beginPath();
+            ctx.ellipse(lay.cx, lay.cy + 8, lay.rx + 28, lay.ry + 22, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#d97706';
+            ctx.beginPath();
+            ctx.ellipse(lay.cx, lay.cy + 4, lay.rx + 20, lay.ry + 16, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Дорожка лошади
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([6, 6]);
+            ctx.beginPath();
+            ctx.ellipse(lay.cx, lay.cy, lay.rx, lay.ry, 0, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Зона приземления слева (подсказка для игрока)
+            ctx.strokeStyle = '#34d399';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath();
+            ctx.arc(lay.targetX, lay.targetY, 18, 0, Math.PI * 2);
+            ctx.stroke();
+
+            // Тумба справа для двоих парней
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(lay.cx + 75, lay.cy - 34, 36, 44);
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(lay.cx + 73, lay.cy - 36, 40, 5);
+
+            // Подкидная доска (качеля) в центре
+            ctx.save();
+            ctx.translate(lay.cx, lay.cy + 6);
+            ctx.rotate(seesawAngle);
+            ctx.fillStyle = '#f59e0b';
+            ctx.fillRect(-60, -3, 120, 6);
+            ctx.restore();
+
+            // Опора качели
+            ctx.fillStyle = '#3b82f6';
+            ctx.beginPath();
+            ctx.moveTo(lay.cx - 10, lay.cy + 16);
+            ctx.lineTo(lay.cx + 10, lay.cy + 16);
+            ctx.lineTo(lay.cx, lay.cy + 4);
+            ctx.closePath();
+            ctx.fill();
+
+            // Вычисляем позицию лошади
+            const horseX = lay.cx + Math.cos(horse.angle) * lay.rx;
+            const horseY = lay.cy + Math.sin(horse.angle) * lay.ry;
+
+            if (horseY < lay.cy) drawHorse(horseX, horseY, horse.angle);
+
+            // Двое акробатов справа
+            drawPerson(guys.x - 7, guys.y, '#3b82f6', false, 0);
+            drawPerson(guys.x + 7, guys.y, '#2563eb', false, 0);
+
+            // Девушка-гимнастка
+            drawPerson(girl.x, girl.y, '#ec4899', true, girl.rot);
+
+            if (horseY >= lay.cy) {
+                drawHorse(horseX, horseY, horse.angle);
+                if (girl.onHorse) drawPerson(girl.x, girl.y, '#ec4899', true, 0);
+            }
+
+            // Частицы салюта
+            for (let p of particles) {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = Math.max(0, p.life * 1.5);
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // Текст результата по центру экрана
+            if (resultMessage) {
+                ctx.fillStyle = resultColor;
+                ctx.font = 'bold 20px Segoe UI, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText(resultMessage, lay.cx, lay.cy - lay.ry - 25);
+            }
+        }
+
+        function gameLoop(now) {
+            if (gameState === 'GAMEOVER' || gameState === 'MENU') return;
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            update(dt);
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        jumpBtn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            triggerJump();
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'Enter') {
+                e.preventDefault();
+                triggerJump();
+            }
+        });
+
+        startBtn.addEventListener('click', startGame);
+
+        resetRound();
+        gameState = 'MENU';
+        draw();
+    </script>
+</body>
+</html>

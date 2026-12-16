@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Кот Сосиска рвёт афишу</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #1a1118;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  .stage {
+    position: relative;
+    width: 100%;
+    max-width: 720px;
+    aspect-ratio: 16 / 10;
+    background: radial-gradient(circle at 50% 35%, #4a2c40 0%, #24131e 80%);
+    border: 4px solid #d4af37;
+    border-radius: 16px;
+    box-shadow: 0 15px 40px rgba(0,0,0,0.7);
+    overflow: hidden;
+  }
+  svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .controls {
+    margin-top: 14px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+  }
+  button {
+    background: linear-gradient(180deg, #f3c64f, #c9971c);
+    border: none;
+    color: #24131e;
+    font-weight: bold;
+    font-size: 16px;
+    padding: 10px 22px;
+    border-radius: 30px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(212, 175, 55, 0.4);
+    transition: transform 0.15s;
+  }
+  button:hover { transform: scale(1.05); }
+  button:active { transform: scale(0.97); }
+  .subtitle {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(20, 10, 16, 0.85);
+    border: 1px solid #d4af37;
+    padding: 8px 18px;
+    border-radius: 20px;
+    font-size: 15px;
+    text-align: center;
+    width: 88%;
+    pointer-events: none;
+    transition: opacity 0.3s;
+  }
+
+  /* Анимации кота и элементов */
+  @keyframes pawTearLeft {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    40% { transform: translate(18px, -22px) rotate(-25deg); }
+    70% { transform: translate(-8px, 16px) rotate(18deg); }
+  }
+  @keyframes pawTearRight {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    30% { transform: translate(-18px, -24px) rotate(25deg); }
+    65% { transform: translate(10px, 16px) rotate(-18deg); }
+  }
+  @keyframes tailWag {
+    0%, 100% { transform: rotate(-8deg); }
+    50% { transform: rotate(14deg); }
+  }
+  @keyframes headBob {
+    0%, 100% { transform: translateY(0) rotate(0deg); }
+    50% { transform: translateY(4px) rotate(-4deg); }
+  }
+  @keyframes catJumpScared {
+    0% { transform: translate(0, 0) scale(1); }
+    20% { transform: translate(0, -45px) scale(1.05); }
+    40% { transform: translate(30px, 0) scale(0.95); }
+    100% { transform: translate(450px, -20px) scale(0.85); opacity: 0; }
+  }
+  @keyframes scrapFly1 {
+    0% { transform: translate(0,0) rotate(0deg); opacity: 1; }
+    100% { transform: translate(-130px, -90px) rotate(-140deg); opacity: 1; }
+  }
+  @keyframes scrapFly2 {
+    0% { transform: translate(0,0) rotate(0deg); opacity: 1; }
+    100% { transform: translate(140px, -85px) rotate(160deg); opacity: 1; }
+  }
+  @keyframes scrapFly3 {
+    0% { transform: translate(0,0) rotate(0deg); opacity: 1; }
+    100% { transform: translate(-95px, 25px) rotate(-45deg); opacity: 1; }
+  }
+  @keyframes scrapFly4 {
+    0% { transform: translate(0,0) rotate(0deg); opacity: 1; }
+    100% { transform: translate(110px, 30px) rotate(65deg); opacity: 1; }
+  }
+  @keyframes scrapFly5 {
+    0% { transform: translate(0,0) rotate(0deg); opacity: 1; }
+    100% { transform: translate(5px, -110px) rotate(210deg); opacity: 1; }
+  }
+
+  .tearing .paw-left { animation: pawTearLeft 0.35s infinite; transform-origin: 310px 255px; }
+  .tearing .paw-right { animation: pawTearRight 0.35s infinite 0.17s; transform-origin: 375px 255px; }
+  .tearing .cat-head { animation: headBob 0.35s infinite; transform-origin: 342px 210px; }
+  .cat-tail { animation: tailWag 1.2s ease-in-out infinite; transform-origin: 285px 285px; }
+
+  .scared .cat-group { animation: catJumpScared 1.1s forwards ease-in; }
+  .scared .exclamation { opacity: 1 !important; }
+
+  .torn-1 { animation: scrapFly1 0.8s forwards ease-out; }
+  .torn-2 { animation: scrapFly2 0.8s forwards ease-out; }
+  .torn-3 { animation: scrapFly3 0.8s forwards ease-out; }
+  .torn-4 { animation: scrapFly4 0.8s forwards ease-out; }
+  .torn-5 { animation: scrapFly5 0.8s forwards ease-out; }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+  <svg viewBox="0 0 720 450" xmlns="http://w3.org">
+    <!-- Фон кабинета: занавес и дверь в гримёрную иллюзиониста -->
+    <rect x="0" y="0" width="720" height="330" fill="#2d1726"/>
+    <!-- Полосы обоев -->
+    <g opacity="0.15" fill="#d4af37">
+      <rect x="60" y="0" width="20" height="330"/>
+      <rect x="160" y="0" width="20" height="330"/>
+      <rect x="260" y="0" width="20" height="330"/>
+      <rect x="360" y="0" width="20" height="330"/>
+      <rect x="460" y="0" width="20" height="330"/>
+    </g>
+
+    <!-- Дверь в гримёрную иллюзиониста справа -->
+    <g id="door">
+      <rect x="545" y="75" width="135" height="255" rx="8" fill="#4e233b" stroke="#d4af37" stroke-width="4"/>
+      <rect x="560" y="95" width="105" height="90" rx="4" fill="#3a182b" stroke="#b58d24" stroke-width="2"/>
+      <circle cx="562" cy="210" r="6" fill="#ffd700"/>
+      <!-- Табличка на двери -->
+      <rect x="562" y="115" width="101" height="48" rx="6" fill="#fff4d2" stroke="#b58d24" stroke-width="2"/>
+      <text x="612" y="135" font-size="11" font-weight="bold" fill="#4e233b" text-anchor="middle">ГРИМЁРНАЯ</text>
+      <text x="612" y="152" font-size="10" font-weight="bold" fill="#b32424" text-anchor="middle">ИЛЛЮЗИОНИСТА</text>
+      <!-- Звёздочки магии -->
+      <text x="572" y="130" font-size="10" fill="#d4af37">★</text>
+      <text x="646" y="155" font-size="10" fill="#d4af37">★</text>
+    </g>
+
+    <!-- Стол администратора -->
+    <rect x="40" y="310" width="520" height="24" rx="6" fill="#6e3b1e" stroke="#3b1d0c" stroke-width="3"/>
+    <rect x="75" y="334" width="32" height="116" fill="#4f2812"/>
+    <rect x="495" y="334" width="32" height="116" fill="#4f2812"/>
+
+    <!-- Настольная лампа -->
+    <rect x="75" y="298" width="50" height="12" rx="4" fill="#d4af37"/>
+    <path d="M100 298 L100 230 L125 215" stroke="#d4af37" stroke-width="6" fill="none"/>
+    <polygon points="105,215 155,215 145,185 115,185" fill="#e63946" stroke="#d4af37" stroke-width="2"/>
+    <polygon points="105,215 155,215 210,310 60,310" fill="#ffeaa7" opacity="0.12"/>
+
+    <!-- Целая афиша на столе (исчезает при разрыве) -->
+    <g id="wholePoster">
+      <polygon points="245,280 435,280 450,312 230,312" fill="#fff8e7" stroke="#c9b382" stroke-width="2"/>
+      <text x="340" y="294" font-size="10" font-weight="bold" fill="#b32424" text-anchor="middle">ПРОГРАММА ЦИРКА</text>
+      <line x1="265" y1="300" x2="415" y2="300" stroke="#7a6855" stroke-width="2" stroke-dasharray="6,4"/>
+      <line x1="255" y1="306" x2="425" y2="306" stroke="#7a6855" stroke-width="2" stroke-dasharray="8,3"/>
+    </g>
+
+    <!-- 5 обрывков афиши (изначально скрыты) -->
+    <g id="scraps" opacity="0">
+      <g id="scrap1">
+        <polygon points="270,285 315,280 310,308 260,305" fill="#fff8e7" stroke="#b59d6b" stroke-width="1.5"/>
+        <text x="288" y="298" font-size="8" font-weight="bold" fill="#b32424" text-anchor="middle">№1...</text>
+      </g>
+      <g id="scrap2">
+        <polygon points="365,282 415,288 408,310 360,305" fill="#fff8e7" stroke="#b59d6b" stroke-width="1.5"/>
+        <text x="388" y="299" font-size="8" font-weight="bold" fill="#b32424" text-anchor="middle">№2...</text>
+      </g>
+      <g id="scrap3">
+        <polygon points="250,295 295,292 290,314 242,312" fill="#fff8e7" stroke="#b59d6b" stroke-width="1.5"/>
+        <text x="268" y="306" font-size="8" font-weight="bold" fill="#b32424" text-anchor="middle">№3...</text>
+      </g>
+      <g id="scrap4">
+        <polygon points="380,294 430,296 425,314 375,312" fill="#fff8e7" stroke="#b59d6b" stroke-width="1.5"/>
+        <text x="402" y="306" font-size="8" font-weight="bold" fill="#b32424" text-anchor="middle">№4...</text>
+      </g>
+      <g id="scrap5">
+        <polygon points="318,284 362,284 358,310 315,308" fill="#fff8e7" stroke="#b59d6b" stroke-width="1.5"/>
+        <text x="338" y="300" font-size="8" font-weight="bold" fill="#b32424" text-anchor="middle">№5...</text>
+      </g>
+    </g>
+
+    <!-- КОТ СОСИСКА -->
+    <g class="cat-group" id="catGroup">
+      <!-- Хвост -->
+      <path class="cat-tail" d="M290 290 Q235 265 245 220 Q252 195 268 210" stroke="#e67e22" stroke-width="16" stroke-linecap="round" fill="none"/>
+      <path class="cat-tail" d="M290 290 Q235 265 245 220" stroke="#d35400" stroke-width="4" stroke-dasharray="6,8" fill="none"/>
+
+      <!-- Упитанное тело кота Сосиски -->
+      <ellipse cx="342" cy="268" rx="48" ry="42" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+      <!-- Полоски на спине -->
+      <path d="M302 255 Q315 258 305 266" stroke="#a04000" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <path d="M382 255 Q369 258 379 266" stroke="#a04000" stroke-width="4" fill="none" stroke-linecap="round"/>
+      <!-- Белое пузико -->
+      <ellipse cx="342" cy="274" rx="26" ry="28" fill="#fff3e0"/>
+
+      <!-- Задние лапы -->
+      <ellipse cx="305" cy="304" rx="18" ry="10" fill="#fff3e0" stroke="#a04000" stroke-width="2"/>
+      <ellipse cx="379" cy="304" rx="18" ry="10" fill="#fff3e0" stroke="#a04000" stroke-width="2"/>
+
+      <!-- Голова кота -->
+      <g class="cat-head">
+        <!-- Уши -->
+        <polygon points="304,195 298,155 328,176" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+        <polygon points="307,190 303,164 323,178" fill="#ffb6c1"/>
+        <polygon points="380,195 386,155 356,176" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+        <polygon points="377,190 381,164 361,178" fill="#ffb6c1"/>
+
+                <!-- Мордочка -->
+        <ellipse cx="342" cy="205" rx="44" ry="36" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+        <!-- Белые щёчки -->
+        <ellipse cx="330" cy="215" rx="14" ry="11" fill="#fff3e0"/>
+        <ellipse cx="354" cy="215" rx="14" ry="11" fill="#fff3e0"/>
+
+        <!-- Обычные хитрые глаза -->
+        <g id="eyesNormal">
+          <ellipse cx="325" cy="197" rx="8" ry="9" fill="#2ecc71"/>
+          <ellipse cx="325" cy="197" rx="3" ry="7" fill="#111"/>
+          <circle cx="323" cy="194" r="2" fill="#fff"/>
+
+          <ellipse cx="359" cy="197" rx="8" ry="9" fill="#2ecc71"/>
+          <ellipse cx="359" cy="197" rx="3" ry="7" fill="#111"/>
+          <circle cx="357" cy="194" r="2" fill="#fff"/>
+        </g>
+
+        <!-- Испуганные глаза (скрыты до испуга) -->
+        <g id="eyesScared" opacity="0">
+          <circle cx="325" cy="197" r="11" fill="#fff" stroke="#111" stroke-width="1.5"/>
+          <circle cx="325" cy="197" r="4" fill="#111"/>
+          <circle cx="359" cy="197" r="11" fill="#fff" stroke="#111" stroke-width="1.5"/>
+          <circle cx="359" cy="197" r="4" fill="#111"/>
+        </g>
+
+        <!-- Носик и рот -->
+        <polygon points="337,209 347,209 342,215" fill="#ff7675"/>
+        <path d="M330 220 Q336 226 342 219 Q348 226 354 220" stroke="#5c2400" stroke-width="2" fill="none" stroke-linecap="round"/>
+
+        <!-- Усы -->
+        <line x1="292" y1="210" x2="318" y2="213" stroke="#fff" stroke-width="1.5"/>
+        <line x1="290" y1="218" x2="318" y2="217" stroke="#fff" stroke-width="1.5"/>
+        <line x1="392" y1="210" x2="366" y2="213" stroke="#fff" stroke-width="1.5"/>
+        <line x1="394" y1="218" x2="366" y2="217" stroke="#fff" stroke-width="1.5"/>
+      </g>
+
+      <!-- Передние лапы с когтями (рвут афишу) -->
+      <g class="paw-left">
+        <ellipse cx="315" cy="268" rx="13" ry="18" fill="#fff3e0" stroke="#a04000" stroke-width="2"/>
+        <line x1="308" y1="283" x2="305" y2="291" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+        <line x1="315" y1="285" x2="315" y2="293" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+        <line x1="322" y1="283" x2="325" y2="291" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+      <g class="paw-right">
+        <ellipse cx="369" cy="268" rx="13" ry="18" fill="#fff3e0" stroke="#a04000" stroke-width="2"/>
+        <line x1="362" y1="283" x2="359" y2="291" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+        <line x1="369" y1="285" x2="369" y2="293" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+        <line x1="376" y1="283" x2="379" y2="291" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+      </g>
+
+      <!-- Восклицательный знак при испуге -->
+      <text class="exclamation" x="342" y="135" font-size="38" font-weight="bold" fill="#ff4757" text-anchor="middle" opacity="0">!</text>
+    </g>
+  </svg>
+
+  <div class="subtitle" id="subtitle">Вы заходите в кабинет администратора...</div>
+</div>
+
+<div class="controls">
+  <button onclick="playCartoon()">▶ Смотреть со звуком</button>
+  <button id="voiceBtn" onclick="toggleVoice()">🔊 Голос: ВКЛ</button>
+</div>
+
+<script>
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx;
+  let voiceEnabled = true;
+  let ruVoice = null;
+  let sceneRunId = 0;
+  let scratchInterval = null;
+
+  function initVoice() {
+    if (!('speechSynthesis' in window)) return;
+    const voices = window.speechSynthesis.getVoices();
+    ruVoice = voices.find(v => v.lang.includes('ru')) || null;
+  }
+  if ('speechSynthesis' in window) {
+    initVoice();
+    window.speechSynthesis.onvoiceschanged = initVoice;
+  }
+
+  function toggleVoice() {
+    voiceEnabled = !voiceEnabled;
+    document.getElementById('voiceBtn').textContent = voiceEnabled ? '🔊 Голос: ВКЛ' : '🔇 Голос: ВЫКЛ';
+    if (!voiceEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  }
+
+  function sayAndWait(text, runId, nextStep, fallbackMs = 3500) {
+    if (runId !== sceneRunId) return;
+    document.getElementById('subtitle').textContent = text;
+
+    let done = false;
+    const finish = () => {
+      if (done || runId !== sceneRunId) return;
+      done = true;
+      setTimeout(nextStep, 300);
+    };
+
+    if (!voiceEnabled || !('speechSynthesis' in window)) {
+      setTimeout(finish, fallbackMs);
+      return;
+    }
+
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+    }
+
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ru-RU';
+    u.rate = 1.08;
+    if (ruVoice) u.voice = ruVoice;
+    u.onend = finish;
+    u.onerror = finish;
+
+    setTimeout(finish, fallbackMs + 2500);
+    window.speechSynthesis.speak(u);
+  }
+
+  function playScratchSound() {
+    if (!audioCtx) audioCtx = new AudioCtx();
+    const bufferSize = audioCtx.sampleRate * 0.12;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.4));
+    }
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1800 + Math.random() * 900;
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0.2;
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    noise.start();
+  }
+
+  function playMeowSound() {
+    if (!audioCtx) audioCtx = new AudioCtx();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'triangle';
+    const now = audioCtx.currentTime;
+    osc.frequency.setValueAtTime(520, now);
+    osc.frequency.exponentialRampToValueAtTime(780, now + 0.15);
+    osc.frequency.exponentialRampToValueAtTime(380, now + 0.45);
+    gain.gain.setValueAtTime(0.01, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now);
+    osc.stop(now + 0.5);
+  }
+
+  function playCartoon() {
+    sceneRunId++;
+    const runId = sceneRunId;
+    clearInterval(scratchInterval);
+
+    const stage = document.getElementById('stage');
+    const wholePoster = document.getElementById('wholePoster');
+    const scraps = document.getElementById('scraps');
+    const eyesNormal = document.getElementById('eyesNormal');
+    const eyesScared = document.getElementById('eyesScared');
+
+    stage.classList.remove('tearing', 'scared');
+    wholePoster.style.opacity = '1';
+    scraps.style.opacity = '0';
+    eyesNormal.style.opacity = '1';
+    eyesScared.style.opacity = '0';
+    for (let i = 1; i <= 5; i++) {
+      document.getElementById('scrap' + i).classList.remove('torn-' + i);
+    }
+
+    // Сцена 1: Вход в кабинет
+    sayAndWait('Вы заходите в кабинет администратора. На столе сидит кот Сосиска.', runId, () => {
+      // Сцена 2: Кот рвёт афишу
+      stage.classList.add('tearing');
+      scratchInterval = setInterval(() => {
+        try { playScratchSound(); } catch(e) {}
+      }, 320);
+
+      sayAndWait('Кот Сосиска с азартом рвёт программу выступлений!', runId, () => {
+        // Сцена 3: Афиша разлетается на 5 обрывков
+        wholePoster.style.opacity = '0';
+        scraps.style.opacity = '1';
+        for (let i = 1; i <= 5; i++) {
+          document.getElementById('scrap' + i).classList.add('torn-' + i);
+        }
+
+        sayAndWait('Клочки афиши разлетаются по всему столу!', runId, () => {
+          // Сцена 4: Испуг
+          clearInterval(scratchInterval);
+          stage.classList.remove('tearing');
+          eyesNormal.style.opacity = '0';
+          eyesScared.style.opacity = '1';
+          try { playMeowSound(); } catch(e) {}
+
+          sayAndWait('Мяу! Завидев вас, хвостатый хулиган испугался...', runId, () => {
+            // Сцена 5: Побег в гримёрную
+            stage.classList.add('scared');
+            sayAndWait('...и пулей скрылся в гримёрной иллюзиониста! На столе остались пять обрывков.', runId, () => {}, 4000);
+          }, 2800);
+        }, 2500);
+      }, 3000);
+    }, 3200);
+  }
+</script>
+</body>
+</html>
+

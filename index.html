@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Цирковой Жонглер</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background: #1a0b2e;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 15px;
+            background: #2d144d;
+            border-bottom: 2px solid #f59e0b;
+            font-size: 16px;
+            font-weight: bold;
+            z-index: 10;
+        }
+        .badge {
+            background: #4c1d95;
+            padding: 4px 10px;
+            border-radius: 12px;
+            border: 1px solid #f59e0b;
+            color: #fde68a;
+        }
+        #game-container {
+            flex: 1;
+            position: relative;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #controls {
+            display: flex;
+            gap: 12px;
+            padding: 12px 15px 25px 15px;
+            background: #2d144d;
+            border-top: 2px solid #f59e0b;
+            z-index: 10;
+        }
+        .hand-btn {
+            flex: 1;
+            height: 75px;
+            border: none;
+            border-radius: 16px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #fff;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 5px 0 rgba(0,0,0,0.4);
+            transition: transform 0.05s, box-shadow 0.05s;
+        }
+        #btn-left {
+            background: linear-gradient(180deg, #ef4444, #b91c1c);
+        }
+        #btn-right {
+            background: linear-gradient(180deg, #3b82f6, #1d4ed8);
+        }
+        .hand-btn:active, .hand-btn.active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 rgba(0,0,0,0.4);
+            filter: brightness(1.2);
+        }
+        .sub-text {
+            font-size: 12px;
+            font-weight: normal;
+            opacity: 0.85;
+            margin-top: 3px;
+        }
+        #overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(20, 8, 36, 0.88);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 20px;
+            z-index: 20;
+        }
+        #overlay h1 {
+            color: #fbbf24;
+            font-size: 28px;
+            margin-bottom: 10px;
+            text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+        #overlay p {
+            font-size: 15px;
+            line-height: 1.5;
+            max-width: 320px;
+            color: #e2e8f0;
+            margin-bottom: 20px;
+        }
+        .action-btn {
+            background: linear-gradient(180deg, #f59e0b, #d97706);
+            color: #1a0b2e;
+            border: none;
+            padding: 15px 35px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(245, 158, 11, 0.4);
+            margin-bottom: 10px;
+        }
+        .action-btn:active {
+            transform: scale(0.96);
+        }
+        #send-tg-btn {
+            background: #2481cc;
+            color: white;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <div>Очки: <span id="score" class="badge">0</span></div>
+        <div>Булавы: <span id="clubs-count" class="badge">2 / 5</span></div>
+        <div>Жизни: <span id="lives" class="badge">❤️❤️❤️</span></div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="overlay">
+            <h1 id="overlay-title">🎪 Цирковой Жонглер</h1>
+            <p id="overlay-desc">Ловите падающие булавы в зоне рук и подкидывайте их снова! Постепенно булав станет 5 штук.</p>
+            <button id="start-btn" class="action-btn">НАЧАТЬ ВЫСТУПЛЕНИЕ</button>
+            <button id="send-tg-btn" class="action-btn">ОТПРАВИТЬ РЕЗУЛЬТАТ В БОТ</button>
+        </div>
+    </div>
+
+    <div id="controls">
+        <button id="btn-left" class="hand-btn">
+            <span>✋ ЛЕВАЯ РУКА</span>
+            <span class="sub-text">Поймать и кинуть</span>
+        </button>
+        <button id="btn-right" class="hand-btn">
+            <span>ПРАВАЯ РУКА 🤚</span>
+            <span class="sub-text">Поймать и кинуть</span>
+        </button>
+    </div>
+
+    <script>
+        const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+        if (tg) {
+            tg.ready();
+            tg.expand();
+        }
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        const scoreEl = document.getElementById('score');
+        const clubsCountEl = document.getElementById('clubs-count');
+        const livesEl = document.getElementById('lives');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+        const sendTgBtn = document.getElementById('send-tg-btn');
+        const btnLeft = document.getElementById('btn-left');
+        const btnRight = document.getElementById('btn-right');
+
+        let width, height;
+        let gameState = 'MENU';
+        let score = 0;
+        let lives = 3;
+        let maxClubs = 5;
+        let currentTargetClubs = 2;
+        let clubs = [];
+        let particles = [];
+        let lastTime = 0;
+
+        let leftHandAnim = 0;
+        let rightHandAnim = 0;
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === 'catch') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(350, now);
+                osc.frequency.exponentialRampToValueAtTime(700, now + 0.12);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.12);
+                osc.start(now);
+                osc.stop(now + 0.12);
+            } else if (type === 'miss') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(220, now);
+                osc.frequency.exponentialRampToValueAtTime(90, now + 0.25);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.25);
+                osc.start(now);
+                osc.stop(now + 0.25);
+            } else if (type === 'levelup') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.setValueAtTime(554, now + 0.08);
+                osc.frequency.setValueAtTime(659, now + 0.16);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.3);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            }
+        }
+
+        function haptic(style) {
+            if (tg && tg.HapticFeedback) {
+                if (style === 'error') tg.HapticFeedback.notificationOccurred('error');
+                else tg.HapticFeedback.impactOccurred(style);
+            }
+        }
+
+        function resize() {
+            const container = document.getElementById('game-container');
+            width = canvas.width = container.clientWidth;
+            height = canvas.height = container.clientHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function getHandPositions() {
+            const handY = height - 75;
+            const leftX = width * 0.28;
+            const rightX = width * 0.72;
+            return { leftX, rightX, handY, catchRadius: Math.min(width * 0.16, 65) };
+        }
+        class Club {
+            constructor(startSide, delay = 0) {
+                const pos = getHandPositions();
+                this.delay = delay;
+                this.side = startSide;
+                this.x = startSide === 'left' ? pos.leftX : pos.rightX;
+                this.y = pos.handY;
+                this.vx = 0;
+                this.vy = 0;
+                this.angle = 0;
+                this.vAngle = 0;
+                this.active = delay <= 0;
+                this.color = ['#f59e0b', '#10b981', '#ec4899', '#8b5cf6', '#06b6d4'][Math.floor(Math.random() * 5)];
+
+                if (this.active) this.throwFrom(startSide);
+            }
+
+            throwFrom(fromSide) {
+                const pos = getHandPositions();
+                const targetSide = (fromSide === 'left') ? 'right' : 'left';
+                const startX = fromSide === 'left' ? pos.leftX : pos.rightX;
+                const targetX = targetSide === 'left' ? pos.leftX : pos.rightX;
+
+                this.x = startX;
+                this.y = pos.handY - 10;
+                this.targetSide = targetSide;
+
+                const flightTime = 1.65 + (currentTargetClubs * 0.12);
+                const gravity = 750;
+
+                this.vx = (targetX - startX) / flightTime;
+                this.vy = -0.5 * gravity * flightTime;
+                this.gravity = gravity;
+                this.vAngle = (fromSide === 'left' ? 1 : -1) * (Math.PI * 4 / flightTime);
+            }
+
+            update(dt) {
+                if (!this.active) {
+                    this.delay -= dt;
+                    if (this.delay <= 0) {
+                        this.active = true;
+                        this.throwFrom(this.side);
+                    }
+                    return;
+                }
+
+                this.x += this.vx * dt;
+                this.y += this.vy * dt;
+                this.vy += this.gravity * dt;
+                this.angle += this.vAngle * dt;
+
+                if (this.y > height + 30) {
+                    this.onMiss();
+                }
+            }
+
+            onMiss() {
+                playSound('miss');
+                haptic('error');
+                lives--;
+                updateUI();
+                createParticles(this.x, height - 20, '#ef4444', 15);
+
+                if (lives <= 0) {
+                    endGame();
+                } else {
+                    this.active = false;
+                    this.delay = 0.8;
+                    this.side = Math.random() < 0.5 ? 'left' : 'right';
+                    const pos = getHandPositions();
+                    this.x = this.side === 'left' ? pos.leftX : pos.rightX;
+                    this.y = pos.handY;
+                }
+            }
+
+            draw(ctx) {
+                if (!this.active && this.delay > 0.5) return;
+
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.angle);
+
+                ctx.fillStyle = '#f8fafc';
+                ctx.beginPath();
+                ctx.roundRect(-4, 0, 8, 24, 4);
+                ctx.fill();
+
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath();
+                ctx.arc(0, 25, 6, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.ellipse(0, -12, 11, 20, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(-10, -14, 20, 4);
+
+                ctx.restore();
+            }
+        }
+
+        function createParticles(x, y, color, count = 10) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 250,
+                    vy: (Math.random() - 0.5) * 250 - 50,
+                    life: 0.5,
+                    color
+                });
+            }
+        }
+
+        function handleHandAction(side) {
+            if (gameState !== 'PLAYING') return;
+
+            if (side === 'left') {
+                leftHandAnim = 1;
+                btnLeft.classList.add('active');
+                setTimeout(() => btnLeft.classList.remove('active'), 100);
+            } else {
+                rightHandAnim = 1;
+                btnRight.classList.add('active');
+                setTimeout(() => btnRight.classList.remove('active'), 100);
+            }
+
+            const pos = getHandPositions();
+            const handX = side === 'left' ? pos.leftX : pos.rightX;
+            const handY = pos.handY;
+
+            let caughtClub = null;
+            let minDist = Infinity;
+
+            for (let club of clubs) {
+                if (!club.active) continue;
+                if (club.vy > 0) {
+                    const dx = Math.abs(club.x - handX);
+                    const dy = Math.abs(club.y - handY);
+                    if (dx < pos.catchRadius && dy < pos.catchRadius * 1.15) {
+                        const dist = Math.hypot(dx, dy);
+                        if (dist < minDist) {
+                            minDist = dist;
+                            caughtClub = club;
+                        }
+                    }
+                }
+            }
+
+            if (caughtClub) {
+                playSound('catch');
+                haptic('light');
+                score++;
+                createParticles(handX, handY - 15, '#fbbf24', 8);
+                caughtClub.throwFrom(side);
+                checkProgression();
+                updateUI();
+            } else {
+                haptic('soft');
+            }
+        }
+
+        function checkProgression() {
+            let desiredClubs = 2;
+            if (score >= 5) desiredClubs = 3;
+            if (score >= 14) desiredClubs = 4;
+            if (score >= 25) desiredClubs = 5;
+
+            if (desiredClubs > currentTargetClubs && currentTargetClubs < maxClubs) {
+                currentTargetClubs = desiredClubs;
+                playSound('levelup');
+                const newSide = Math.random() < 0.5 ? 'left' : 'right';
+                clubs.push(new Club(newSide, 0.3));
+            }
+        }
+
+        function updateUI() {
+            scoreEl.textContent = score;
+            clubsCountEl.textContent = `${currentTargetClubs} / ${maxClubs}`;
+            livesEl.textContent = '❤️'.repeat(Math.max(0, lives));
+        }
+
+        function startGame() {
+            score = 0;
+            lives = 3;
+            currentTargetClubs = 2;
+            clubs = [];
+            particles = [];
+            gameState = 'PLAYING';
+            overlay.style.display = 'none';
+            sendTgBtn.style.display = 'none';
+
+            clubs.push(new Club('left', 0.1));
+            clubs.push(new Club('right', 0.95));
+
+            updateUI();
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function endGame() {
+            gameState = 'GAMEOVER';
+            overlayTitle.textContent = '🎭 Выступление окончено!';
+            overlayDesc.innerHTML = `Ваш результат: <b>${score}</b> очков<br>Максимум булав в воздухе: <b>${currentTargetClubs}</b>`;
+            startBtn.textContent = 'СЫГРАТЬ ЕЩЁ РАЗ';
+            overlay.style.display = 'flex';
+            if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+                sendTgBtn.style.display = 'inline-block';
+            } else {
+                if (tg && tg.platform !== 'unknown') {
+                    sendTgBtn.style.display = 'inline-block';
+                }
+            }
+        }
+
+        sendTgBtn.addEventListener('click', () => {
+            if (tg) {
+                tg.sendData(JSON.stringify({
+                    game: 'circus_juggler',
+                    score: score,
+                    max_clubs: currentTargetClubs
+                }));
+            }
+        });
+
+        function drawCircusBackground() {
+            const stripes = 12;
+            const centerX = width / 2;
+            const topY = -50;
+            for (let i = 0; i < stripes; i++) {
+                ctx.beginPath();
+                ctx.moveTo(centerX, topY);
+                const x1 = (width / stripes) * i;
+                const x2 = (width / stripes) * (i + 1);
+                ctx.lineTo(x1, height);
+                ctx.lineTo(x2, height);
+                ctx.closePath();
+                ctx.fillStyle = i % 2 === 0 ? '#240e42' : '#1b0a33';
+                ctx.fill();
+            }
+
+            const grad = ctx.createRadialGradient(centerX, 0, 20, centerX, height * 0.5, width * 0.7);
+            grad.addColorStop(0, 'rgba(253, 224, 71, 0.15)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, height);
+        }
+
+        function drawJuggler(dt) {
+            const pos = getHandPositions();
+            const centerX = width / 2;
+            const bodyY = pos.handY + 15;
+
+            if (leftHandAnim > 0) leftHandAnim = Math.max(0, leftHandAnim - dt * 5);
+            if (rightHandAnim > 0) rightHandAnim = Math.max(0, rightHandAnim - dt * 5);
+
+            ctx.fillStyle = '#f59e0b';
+            ctx.beginPath();
+            ctx.arc(centerX, bodyY + 45, 42, Math.PI, 0);
+            ctx.fill();
+
+            ctx.fillStyle = '#fde68a';
+            ctx.beginPath();
+            ctx.arc(centerX, bodyY - 15, 24, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ec4899';
+            ctx.beginPath();
+            ctx.moveTo(centerX - 20, bodyY - 32);
+            ctx.lineTo(centerX + 20, bodyY - 32);
+            ctx.lineTo(centerX, bodyY - 72);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(centerX, bodyY - 74, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(centerX, bodyY - 12, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#1e293b';
+            ctx.beginPath();
+            ctx.arc(centerX - 8, bodyY - 20, 2.5, 0, Math.PI * 2);
+            ctx.arc(centerX + 8, bodyY - 20, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+
+            const drawHandZone = (x, y, anim, color) => {
+                const offsetY = -anim * 18;
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2;
+                ctx.setLineDash([5, 5]);
+                ctx.beginPath();
+                ctx.arc(x, y, pos.catchRadius * 0.75, 0, Math.PI * 2);
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath();
+                ctx.arc(x, y + offsetY, 18, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 3;
+                ctx.stroke();
+            };
+
+            drawHandZone(pos.leftX, pos.handY, leftHandAnim, '#ef4444');
+            drawHandZone(pos.rightX, pos.handY, rightHandAnim, '#3b82f6');
+        }
+
+        function gameLoop(now) {
+            if (gameState !== 'PLAYING') return;
+
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            ctx.clearRect(0, 0, width, height);
+            drawCircusBackground();
+            drawJuggler(dt);
+
+            for (let club of clubs) {
+                club.update(dt);
+                club.draw(ctx);
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) {
+                    particles.splice(i, 1);
+                } else {
+                    ctx.fillStyle = p.color;
+                    ctx.globalAlpha = p.life * 2;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.globalAlpha = 1;
+                }
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        btnLeft.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            handleHandAction('left');
+        });
+        btnRight.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            handleHandAction('right');
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') handleHandAction('left');
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') handleHandAction('right');
+        });
+
+        startBtn.addEventListener('click', startGame);
+
+        drawCircusBackground();
+        drawJuggler(0);
+    </script>
+</body>
+</html>
+
+

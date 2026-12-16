@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Финал: Фокус Иллюзиониста и Салют</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #140b18;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: #fff;
+    overflow: hidden;
+  }
+  .stage {
+    position: relative;
+    width: 100%;
+    max-width: 760px;
+    aspect-ratio: 16 / 10;
+    background: radial-gradient(circle at 50% 25%, #3b1745 0%, #16091c 85%);
+    border: 4px solid #d4af37;
+    border-radius: 16px;
+    box-shadow: 0 15px 40px rgba(0,0,0,0.8);
+    overflow: hidden;
+  }
+  svg, canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    display: block;
+  }
+  canvas { pointer-events: none; z-index: 5; }
+  .controls {
+    margin-top: 14px;
+    display: flex;
+    gap: 12px;
+    z-index: 10;
+  }
+  button {
+    background: linear-gradient(180deg, #f3c64f, #c9971c);
+    border: none;
+    color: #24131e;
+    font-weight: bold;
+    font-size: 16px;
+    padding: 10px 22px;
+    border-radius: 30px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(212, 175, 55, 0.4);
+  }
+  button:hover { transform: scale(1.04); }
+  .subtitle {
+    position: absolute;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(18, 8, 22, 0.9);
+    border: 1px solid #d4af37;
+    padding: 9px 18px;
+    border-radius: 20px;
+    font-size: 15.5px;
+    text-align: center;
+    width: 88%;
+    pointer-events: none;
+    z-index: 6;
+  }
+
+  @keyframes wandWave {
+    0% { transform: rotate(0deg); }
+    30% { transform: rotate(-35deg); }
+    65% { transform: rotate(25deg); }
+    100% { transform: rotate(0deg); }
+  }
+  @keyframes clothDrop {
+    0% { transform: translateY(-90px) scaleY(0.4); opacity: 0; }
+    100% { transform: translateY(0) scaleY(1); opacity: 1; }
+  }
+  @keyframes clothCollapse {
+    0% { transform: translateY(0) scaleY(1); opacity: 1; }
+    100% { transform: translateY(52px) scaleY(0.22); opacity: 0.9; }
+  }
+  @keyframes magicBurst {
+    0% { transform: scale(0.3); opacity: 1; }
+    100% { transform: scale(1.8); opacity: 0; }
+  }
+  @keyframes adminEnter {
+    0% { transform: translateX(180px); opacity: 0; }
+    100% { transform: translateX(0); opacity: 1; }
+  }
+
+  .waving .wand-arm { animation: wandWave 0.85s ease-in-out; transform-origin: 255px 235px; }
+  .cloth-cover { animation: clothDrop 0.65s forwards ease-out; transform-origin: 375px 210px; }
+  .cloth-flat { animation: clothCollapse 0.55s forwards ease-in; transform-origin: 375px 282px; }
+  .burst-active { animation: magicBurst 0.8s forwards ease-out; transform-origin: 375px 235px; }
+  .admin-appear { animation: adminEnter 0.85s forwards cubic-bezier(0.2, 0.9, 0.3, 1); }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+  <canvas id="fireworksCanvas"></canvas>
+
+  <svg viewBox="0 0 760 475" xmlns="http://w3.org">
+    <polygon points="220,0 130,390 320,390" fill="#ffeaa7" opacity="0.09"/>
+    <polygon points="540,0 430,390 640,390" fill="#ffeaa7" opacity="0.09"/>
+    <ellipse cx="380" cy="395" rx="350" ry="65" fill="#b32424" stroke="#d4af37" stroke-width="5"/>
+
+    <!-- Иллюзионист -->
+    <g id="magician">
+      <rect x="205" y="310" width="14" height="65" rx="4" fill="#181824"/>
+      <rect x="232" y="310" width="14" height="65" rx="4" fill="#181824"/>
+      <path d="M195 230 L165 345 L285 345 L255 230 Z" fill="#4a148c" stroke="#d4af37" stroke-width="2"/>
+      <path d="M198 230 L252 230 L258 312 L192 312 Z" fill="#1e1e2f"/>
+      <circle cx="225" cy="200" r="21" fill="#ffe0bd"/>
+      <circle cx="218" cy="196" r="3" fill="#111"/><circle cx="232" cy="196" r="3" fill="#111"/>
+      <rect x="200" y="176" width="50" height="6" rx="2" fill="#111"/>
+      <rect x="208" y="142" width="34" height="35" fill="#111"/>
+      <rect x="208" y="169" width="34" height="6" fill="#d4af37"/>
+      <g class="wand-arm">
+        <path d="M254 236 L296 222" stroke="#1e1e2f" stroke-width="11" stroke-linecap="round"/>
+        <line x1="302" y1="219" x2="338" y2="195" stroke="#111" stroke-width="4" stroke-linecap="round"/>
+        <line x1="331" y1="200" x2="338" y2="195" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+      </g>
+    </g>
+
+    <!-- Тумба -->
+    <g id="pedestal">
+      <rect x="330" y="282" width="90" height="98" rx="6" fill="#d63031" stroke="#d4af37" stroke-width="3"/>
+      <rect x="322" y="274" width="106" height="12" rx="4" fill="#f3c64f"/>
+      <rect x="322" y="374" width="106" height="12" rx="4" fill="#f3c64f"/>
+    </g>
+
+    <!-- Кот Сосиска на тумбе -->
+    <g id="catOnPedestal">
+      <ellipse cx="375" cy="248" rx="24" ry="25" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+      <circle cx="375" cy="212" r="20" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+      <polygon points="357,199 354,179 369,192" fill="#e67e22"/>
+      <polygon points="393,199 396,179 381,192" fill="#e67e22"/>
+      <circle cx="368" cy="208" r="3" fill="#111"/><circle cx="382" cy="208" r="3" fill="#111"/>
+    </g>
+
+    <!-- Накидка -->
+    <g id="magicCloth" opacity="0">
+      <path d="M324 185 Q375 170 426 185 L435 282 Q375 292 315 282 Z" fill="#6c5ce7" stroke="#ffd700" stroke-width="3"/>
+    </g>
+
+    <!-- Вспышка -->
+    <g id="magicBurst" opacity="0">
+      <circle cx="375" cy="235" r="45" fill="none" stroke="#ffd700" stroke-width="5" stroke-dasharray="10,8"/>
+    </g>
+
+    <!-- Администратор с котом на плече -->
+    <g id="adminGroup" opacity="0">
+      <rect x="565" y="310" width="14" height="65" rx="4" fill="#2c3e50"/>
+      <rect x="592" y="310" width="14" height="65" rx="4" fill="#2c3e50"/>
+      <rect x="556" y="232" width="58" height="82" rx="10" fill="#2980b9"/>
+      <circle cx="585" cy="202" r="22" fill="#ffe0bd"/>
+      <circle cx="578" cy="198" r="3" fill="#111"/><circle cx="592" cy="198" r="3" fill="#111"/>
+      <path d="M576 209 Q585 218 594 209" stroke="#801818" stroke-width="2.5" fill="none"/>
+      <g>
+        <ellipse cx="550" cy="214" rx="16" ry="17" fill="#e67e22"/>
+        <circle cx="550" cy="188" r="15" fill="#e67e22"/>
+        <polygon points="537,178 534,163 546,173" fill="#e67e22"/>
+        <polygon points="563,178 566,163 554,173" fill="#e67e22"/>
+        <circle cx="545" cy="185" r="2.5" fill="#111"/><circle cx="555" cy="185" r="2.5" fill="#111"/>
+      </g>
+    </g>
+  </svg>
+
+  <div class="subtitle" id="subtitle">Нажмите кнопку ниже, чтобы начать финальный номер!</div>
+</div>
+
+<div class="controls">
+  <button onclick="playFinale()">▶ Запустить финал со звуком</button>
+  <button id="voiceBtn" onclick="toggleVoice()">🔊 Голос: ВКЛ</button>
+</div>
+
+<script>
+  let voiceEnabled = true;
+  let ruVoice = null;
+  let sceneRunId = 0; // защита от наложения при повторном запуске
+
+  function initVoice() {
+    if (!('speechSynthesis' in window)) return;
+    const voices = window.speechSynthesis.getVoices();
+    ruVoice = voices.find(v => v.lang.includes('ru')) || null;
+  }
+  if ('speechSynthesis' in window) {
+    initVoice();
+    window.speechSynthesis.onvoiceschanged = initVoice;
+  }
+
+  // Произносит фразу и вызывает nextStep() строго ПОСЛЕ того, как диктор замолчит
+  function sayAndWait(text, runId, nextStep, fallbackMs = 3500) {
+    if (runId !== sceneRunId) return;
+    document.getElementById('subtitle').textContent = text;
+
+    let done = false;
+    const finish = () => {
+      if (done || runId !== sceneRunId) return;
+      done = true;
+      setTimeout(nextStep, 350); // короткая естественная пауза 0.35 сек после фразы
+    };
+
+    if (!voiceEnabled || !('speechSynthesis' in window)) {
+      setTimeout(finish, fallbackMs);
+      return;
+    }
+
+    if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.cancel();
+    }
+
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ru-RU';
+    u.rate = 1.08;
+    if (ruVoice) u.voice = ruVoice;
+
+    // Сработает ровно в момент окончания фразы
+    u.onend = finish;
+    u.onerror = finish;
+
+    // Страховочный таймер на случай зависания движка речи в браузере
+    setTimeout(finish, fallbackMs + 2500);
+
+    window.speechSynthesis.speak(u);
+  }
+
+  function toggleVoice() {
+    voiceEnabled = !voiceEnabled;
+    document.getElementById('voiceBtn').textContent = voiceEnabled ? '🔊 Голос: ВКЛ' : '🔇 Голос: ВЫКЛ';
+    if (!voiceEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  }
+
+  // Салют
+  const canvas = document.getElementById('fireworksCanvas');
+  const ctx = canvas.getContext('2d');
+  canvas.width = 760; canvas.height = 475;
+  let particles = [];
+  let fwInterval = null;
+
+  function spawnFirework(x, y) {
+    const colors = ['#ff4757', '#ffd700', '#2ed573', '#1e90ff', '#ff6b81'];
+    const color = colors[Math.floor(Math.random() * colors.length)];
+    for (let i = 0; i < 28; i++) {
+      const a = (Math.PI * 2 * i) / 28;
+      const s = 2 + Math.random() * 3;
+      particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s, alpha: 1, color });
+    }
+  }
+
+  function loopFireworks() {
+    ctx.clearRect(0, 0, 760, 475);
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.x += p.vx; p.y += p.vy; p.vy += 0.05; p.alpha -= 0.02;
+      if (p.alpha <= 0) {
+        particles.splice(i, 1);
+      } else {
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 4, 4);
+      }
+    }
+    ctx.globalAlpha = 1;
+    if (particles.length > 0 || fwInterval) {
+      requestAnimationFrame(loopFireworks);
+    }
+  }
+
+  // Цепочка сцен, синхронизированная с голосом
+  function playFinale() {
+    sceneRunId++;
+    const runId = sceneRunId;
+
+    clearInterval(fwInterval);
+    fwInterval = null;
+    particles = [];
+    ctx.clearRect(0, 0, 760, 475);
+
+    const stage = document.getElementById('stage');
+    const cat = document.getElementById('catOnPedestal');
+    const cloth = document.getElementById('magicCloth');
+    const burst = document.getElementById('magicBurst');
+    const admin = document.getElementById('adminGroup');
+
+    stage.classList.remove('waving');
+    cat.style.opacity = '1';
+    cloth.style.opacity = '0'; cloth.className.baseVal = '';
+    burst.style.opacity = '0'; burst.className.baseVal = '';
+    admin.style.opacity = '0'; admin.className.baseVal = '';
+
+    // Сцена 1
+    sayAndWait('Финальный номер! Кот Сосиска усаживается на волшебную тумбу.', runId, () => {
+      // Сцена 2 (накрываем накидкой)
+      cloth.style.opacity = '1';
+      cloth.className.baseVal = 'cloth-cover';
+
+      sayAndWait('Иллюзионист накрывает кота звёздной накидкой.', runId, () => {
+        // Сцена 3 (взмах и исчезновение)
+        stage.classList.add('waving');
+        burst.style.opacity = '1';
+        burst.className.baseVal = 'burst-active';
+        cat.style.opacity = '0';
+        cloth.className.baseVal = 'cloth-flat';
+
+        sayAndWait('Абракадабра! Тумба пуста! Куда исчез кот?', runId, () => {
+          // Сцена 4 (выход администратора)
+          admin.style.opacity = '1';
+          admin.className.baseVal = 'admin-appear';
+
+          sayAndWait('Мяу! Кот Сосиска сидит прямо на плече у администратора!', runId, () => {
+            // Сцена 5 (салют)
+            sayAndWait('Ура! Представление спасено! Праздничный салют!', runId, () => {}, 3000);
+            spawnFirework(200, 120);
+            spawnFirework(550, 110);
+            loopFireworks();
+            fwInterval = setInterval(() => {
+              spawnFirework(150 + Math.random() * 460, 70 + Math.random() * 140);
+            }, 1100);
+          }, 3500);
+        }, 3200);
+      }, 3000);
+    }, 3500);
+  }
+</script>
+
+</body>
+</html>
+

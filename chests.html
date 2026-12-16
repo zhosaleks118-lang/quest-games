@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Сундуки в гримёрной иллюзиониста</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #1a1118;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: #fff;
+    padding: 16px;
+  }
+  .game-box {
+    width: 100%;
+    max-width: 780px;
+    background: radial-gradient(circle at 50% 25%, #4a233b 0%, #22101b 85%);
+    border: 4px solid #d4af37;
+    border-radius: 18px;
+    padding: 24px 20px;
+    box-shadow: 0 15px 40px rgba(0,0,0,0.75);
+    text-align: center;
+  }
+  h2 {
+    color: #f3c64f;
+    margin-bottom: 10px;
+    font-size: 24px;
+  }
+  .clues {
+    background: rgba(20, 10, 16, 0.75);
+    border: 1px solid #b58d24;
+    border-radius: 12px;
+    padding: 12px 16px;
+    margin-bottom: 22px;
+    text-align: left;
+    font-size: 14.5px;
+    line-height: 1.5;
+  }
+  .clues p { margin-bottom: 6px; }
+  .clues p:last-child { margin-bottom: 0; }
+  .chests-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-bottom: 18px;
+  }
+  @media (max-width: 600px) {
+    .chests-grid { grid-template-columns: repeat(2, 1fr); }
+  }
+  .chest-card {
+    background: rgba(255, 255, 255, 0.05);
+    border: 2px solid rgba(212, 175, 55, 0.35);
+    border-radius: 14px;
+    padding: 12px 8px 14px;
+    cursor: pointer;
+    transition: transform 0.2s, border-color 0.2s, background 0.2s;
+    position: relative;
+  }
+  .chest-card:hover:not(.opened) {
+    transform: translateY(-5px);
+    border-color: #f3c64f;
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .chest-card.opened { cursor: default; }
+  .chest-label {
+    margin-top: 8px;
+    font-weight: bold;
+    font-size: 15px;
+    color: #ffeaa7;
+  }
+
+  /* Анимации */
+  @keyframes shakeChest {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-6px) rotate(-2deg); }
+    40% { transform: translateX(6px) rotate(2deg); }
+    60% { transform: translateX(-5px); }
+    80% { transform: translateX(5px); }
+  }
+  @keyframes lidOpen {
+    0% { transform: translateY(0) rotate(0deg); }
+    100% { transform: translateY(-22px) rotate(-14deg); }
+  }
+  @keyframes smokeRise {
+    0% { opacity: 0.95; transform: translateY(10px) scale(0.5); }
+    100% { opacity: 0; transform: translateY(-55px) scale(1.7); }
+  }
+  @keyframes catPop {
+    0% { transform: translateY(35px) scale(0.6); opacity: 0; }
+    60% { transform: translateY(-14px) scale(1.08); opacity: 1; }
+    100% { transform: translateY(-4px) scale(1); opacity: 1; }
+  }
+
+  .shake { animation: shakeChest 0.45s ease; }
+  .open-lid .lid { animation: lidOpen 0.45s forwards ease-out; transform-origin: 25px 75px; }
+  .smoke-puff { opacity: 0; pointer-events: none; }
+  .show-smoke .smoke-puff { animation: smokeRise 1.3s ease-out forwards; }
+  .cat-pop { opacity: 0; }
+  .show-cat .cat-pop { animation: catPop 0.65s cubic-bezier(0.2, 1.3, 0.4, 1) forwards; }
+
+  .status-msg {
+    min-height: 48px;
+    background: rgba(20, 10, 16, 0.85);
+    border: 1px solid #d4af37;
+    border-radius: 12px;
+    padding: 10px 16px;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+  }
+  .status-msg.win {
+    border-color: #2ecc71;
+    color: #a3ffcb;
+    font-weight: bold;
+  }
+  .status-msg.fail {
+    border-color: #ff6b6b;
+    color: #ffd1d1;
+  }
+</style>
+</head>
+<body>
+
+<div class="game-box">
+  <h2>Где спрятался кот Сосиска?</h2>
+  <div class="clues">
+    <p>🎪 <strong>Канатоходец:</strong> «Когда я проходил мимо приоткрытой двери гримёрной, то видел, что кот точно не залезал в Красный сундук».</p>
+    <p>🐯 <strong>Дрессировщик:</strong> «В Зелёный сундук я сам только что убрал миски для тигров — кота там нет».</p>
+    <p>🤹 <strong>Жонглёр:</strong> «Желтый сундук я принес совсем недавно, до пропажи Сосискина, его там точно не может быть».</p>
+  </div>
+
+  <div class="chests-grid">
+    <!-- КРАСНЫЙ СУНДУК -->
+    <div class="chest-card" id="chest-red" onclick="checkChest('red')">
+      <svg viewBox="0 0 140 130" width="100%">
+        <g class="smoke-puff" fill="#bdc3c7">
+          <circle cx="55" cy="70" r="18"/><circle cx="80" cy="65" r="22"/><circle cx="68" cy="52" r="20"/>
+        </g>
+        <rect x="22" y="75" width="96" height="45" rx="6" fill="#c0392b" stroke="#5e1912" stroke-width="3"/>
+        <rect x="35" y="75" width="10" height="45" fill="#d4af37"/>
+        <rect x="95" y="75" width="10" height="45" fill="#d4af37"/>
+        <g class="lid">
+          <path d="M20 75 Q70 42 120 75 Z" fill="#e74c3c" stroke="#5e1912" stroke-width="3"/>
+          <rect x="35" y="61" width="10" height="14" fill="#d4af37"/>
+          <rect x="95" y="61" width="10" height="14" fill="#d4af37"/>
+          <rect x="62" y="68" width="16" height="14" rx="3" fill="#ffd700" stroke="#5e1912" stroke-width="2"/>
+        </g>
+      </svg>
+      <div class="chest-label">Красный сундук</div>
+    </div>
+
+    <!-- СИНИЙ СУНДУК (ПРАВИЛЬНЫЙ) -->
+    <div class="chest-card" id="chest-blue" onclick="checkChest('blue')">
+      <svg viewBox="0 0 140 130" width="100%">
+        <!-- Кот Сосиска внутри -->
+        <g class="cat-pop">
+          <polygon points="48,46 43,24 62,36" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+          <polygon points="92,46 97,24 78,36" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+          <ellipse cx="70" cy="56" rx="26" ry="22" fill="#e67e22" stroke="#a04000" stroke-width="2"/>
+          <circle cx="61" cy="52" r="5" fill="#2ecc71"/><circle cx="61" cy="52" r="2.5" fill="#111"/>
+          <circle cx="79" cy="52" r="5" fill="#2ecc71"/><circle cx="79" cy="52" r="2.5" fill="#111"/>
+          <polygon points="66,60 74,60 70,64" fill="#ff7675"/>
+          <path d="M62 67 Q70 73 78 67" stroke="#5c2400" stroke-width="2" fill="none"/>
+        </g>
+        <rect x="22" y="75" width="96" height="45" rx="6" fill="#2980b9" stroke="#154360" stroke-width="3"/>
+        <rect x="35" y="75" width="10" height="45" fill="#d4af37"/>
+        <rect x="95" y="75" width="10" height="45" fill="#d4af37"/>
+        <g class="lid">
+          <path d="M20 75 Q70 42 120 75 Z" fill="#3498db" stroke="#154360" stroke-width="3"/>
+          <rect x="35" y="61" width="10" height="14" fill="#d4af37"/>
+          <rect x="95" y="61" width="10" height="14" fill="#d4af37"/>
+          <rect x="62" y="68" width="16" height="14" rx="3" fill="#ffd700" stroke="#154360" stroke-width="2"/>
+        </g>
+      </svg>
+      <div class="chest-label">Синий сундук</div>
+    </div>
+
+    <!-- ЗЕЛЁНЫЙ СУНДУК -->
+    <div class="chest-card" id="chest-green" onclick="checkChest('green')">
+      <svg viewBox="0 0 140 130" width="100%">
+        <g class="smoke-puff" fill="#bdc3c7">
+          <circle cx="55" cy="70" r="18"/><circle cx="80" cy="65" r="22"/><circle cx="68" cy="52" r="20"/>
+        </g>
+        <rect x="22" y="75" width="96" height="45" rx="6" fill="#27ae60" stroke="#145a32" stroke-width="3"/>
+        <rect x="35" y="75" width="10" height="45" fill="#d4af37"/>
+        <rect x="95" y="75" width="10" height="45" fill="#d4af37"/>
+        <g class="lid">
+          <path d="M20 75 Q70 42 120 75 Z" fill="#2ecc71" stroke="#145a32" stroke-width="3"/>
+          <rect x="35" y="61" width="10" height="14" fill="#d4af37"/>
+          <rect x="95" y="61" width="10" height="14" fill="#d4af37"/>
+          <rect x="62" y="68" width="16" height="14" rx="3" fill="#ffd700" stroke="#145a32" stroke-width="2"/>
+        </g>
+      </svg>
+      <div class="chest-label">Зелёный сундук</div>
+    </div>
+
+    <!-- ЖЁЛТЫЙ СУНДУК -->
+    <div class="chest-card" id="chest-yellow" onclick="checkChest('yellow')">
+      <svg viewBox="0 0 140 130" width="100%">
+        <g class="smoke-puff" fill="#bdc3c7">
+          <circle cx="55" cy="70" r="18"/><circle cx="80" cy="65" r="22"/><circle cx="68" cy="52" r="20"/>
+        </g>
+        <rect x="22" y="75" width="96" height="45" rx="6" fill="#d68910" stroke="#7e5109" stroke-width="3"/>
+        <rect x="35" y="75" width="10" height="45" fill="#fff3e0"/>
+        <rect x="95" y="75" width="10" height="45" fill="#fff3e0"/>
+        <g class="lid">
+          <path d="M20 75 Q70 42 120 75 Z" fill="#f1c40f" stroke="#7e5109" stroke-width="3"/>
+          <rect x="35" y="61" width="10" height="14" fill="#fff3e0"/>
+          <rect x="95" y="61" width="10" height="14" fill="#fff3e0"/>
+          <rect x="62" y="68" width="16" height="14" rx="3" fill="#e67e22" stroke="#7e5109" stroke-width="2"/>
+        </g>
+      </svg>
+      <div class="chest-label">Жёлтый сундук</div>
+    </div>
+  </div>
+
+  <div class="status-msg" id="statusMsg">Нажмите на сундук, в котором прячется кот Сосиска!</div>
+</div>
+
+<script>
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx;
+  let solved = false;
+
+  function playSmokeSound() {
+    if (!audioCtx) audioCtx = new AudioCtx();
+    const bufferSize = audioCtx.sampleRate * 0.6;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufferSize * 0.35));
+    }
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 600;
+    const gain = audioCtx.createGain();
+    gain.gain.value = 0.35;
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    noise.start();
+  }
+
+  function playWinSound() {
+    if (!audioCtx) audioCtx = new AudioCtx();
+    const now = audioCtx.currentTime;
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+            const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + i * 0.1);
+      gain.gain.setValueAtTime(0.2, now + i * 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.35);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + i * 0.1);
+      osc.stop(now + i * 0.1 + 0.36);
+    });
+  }
+
+  function checkChest(color) {
+    if (solved) return;
+    const card = document.getElementById('chest-' + color);
+    const msg = document.getElementById('statusMsg');
+
+    if (color === 'blue') {
+      solved = true;
+      card.classList.add('opened', 'open-lid', 'show-cat');
+      msg.className = 'status-msg win';
+      msg.textContent = 'МЯУ! Ура, кот Сосиска нашёлся в Синем сундуке! Пора на финальное выступление!';
+      try { playWinSound(); } catch(e) {}
+    } else {
+      card.classList.remove('shake', 'show-smoke');
+      void card.offsetWidth;
+      card.classList.add('shake', 'show-smoke');
+      msg.className = 'status-msg fail';
+      msg.textContent = 'ПШ-Ш-Ш! Сработала дымовая ловушка — здесь кота нет! Перечитайте подсказки артистов.';
+      try { playSmokeSound(); } catch(e) {}
+    }
+  }
+</script>
+</body>
+</html>

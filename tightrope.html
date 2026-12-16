@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Цирк: Канатоходец</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+        body {
+            margin: 0;
+            padding: 0;
+            background: #1a0b2e;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+        #header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 10px 15px;
+            background: #2d144d;
+            border-bottom: 2px solid #f59e0b;
+            font-size: 16px;
+            font-weight: bold;
+            z-index: 10;
+        }
+        .badge {
+            background: #4c1d95;
+            padding: 4px 10px;
+            border-radius: 12px;
+            border: 1px solid #f59e0b;
+            color: #fde68a;
+        }
+        #game-container {
+            flex: 1;
+            position: relative;
+            width: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+        #controls {
+            display: flex;
+            gap: 12px;
+            padding: 12px 15px 25px 15px;
+            background: #2d144d;
+            border-top: 2px solid #f59e0b;
+            z-index: 10;
+        }
+        .bal-btn {
+            flex: 1;
+            height: 75px;
+            border: none;
+            border-radius: 16px;
+            font-size: 19px;
+            font-weight: bold;
+            color: #fff;
+            cursor: pointer;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 5px 0 rgba(0,0,0,0.4);
+            transition: transform 0.05s, box-shadow 0.05s;
+        }
+        #btn-left {
+            background: linear-gradient(180deg, #ef4444, #b91c1c);
+        }
+        #btn-right {
+            background: linear-gradient(180deg, #3b82f6, #1d4ed8);
+        }
+        .bal-btn:active, .bal-btn.active {
+            transform: translateY(4px);
+            box-shadow: 0 1px 0 rgba(0,0,0,0.4);
+            filter: brightness(1.2);
+        }
+        .sub-text {
+            font-size: 12px;
+            font-weight: normal;
+            opacity: 0.85;
+            margin-top: 3px;
+        }
+        #overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(20, 8, 36, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            padding: 20px;
+            z-index: 20;
+        }
+        #overlay h1 {
+            color: #fbbf24;
+            font-size: 26px;
+            margin-bottom: 10px;
+        }
+        #overlay p {
+            font-size: 15px;
+            line-height: 1.5;
+            max-width: 320px;
+            color: #e2e8f0;
+            margin-bottom: 20px;
+        }
+        .action-btn {
+            background: linear-gradient(180deg, #f59e0b, #d97706);
+            color: #1a0b2e;
+            border: none;
+            padding: 15px 35px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 30px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(245, 158, 11, 0.4);
+            margin-bottom: 10px;
+        }
+        #send-tg-btn {
+            background: #2481cc;
+            color: white;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="header">
+        <div>Очки: <span id="score" class="badge">0</span></div>
+        <div>Канат: <span id="level" class="badge">1</span></div>
+        <div>Жизни: <span id="lives" class="badge">❤️❤️❤️</span></div>
+    </div>
+
+    <div id="game-container">
+        <canvas id="gameCanvas"></canvas>
+        <div id="overlay">
+            <h1 id="overlay-title">🎪 Канатоходец</h1>
+            <p id="overlay-desc">Пройдите по канату под куполом цирка! Нажимайте кнопки влево и вправо, чтобы удерживать шест в равновесии.</p>
+            <button id="start-btn" class="action-btn">ВЫЙТИ НА КАНАТ</button>
+            <button id="send-tg-btn" class="action-btn">ОТПРАВИТЬ РЕЗУЛЬТАТ В БОТ</button>
+        </div>
+    </div>
+
+    <div id="controls">
+        <button id="btn-left" class="bal-btn">
+            <span>⬅️ НАКЛОН ВЛЕВО</span>
+            <span class="sub-text">Выровнять шест</span>
+        </button>
+        <button id="btn-right" class="bal-btn">
+            <span>НАКЛОН ВПРАВО ➡️</span>
+            <span class="sub-text">Выровнять шест</span>
+        </button>
+    </div>
+
+    <script>
+        const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+        if (tg) {
+            tg.ready();
+            tg.expand();
+        }
+
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const levelEl = document.getElementById('level');
+        const livesEl = document.getElementById('lives');
+        const overlay = document.getElementById('overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+        const sendTgBtn = document.getElementById('send-tg-btn');
+        const btnLeft = document.getElementById('btn-left');
+        const btnRight = document.getElementById('btn-right');
+
+        let width, height;
+        let gameState = 'MENU'; // MENU, WALKING, FALLING, WIN_ROUND, GAMEOVER
+        let score = 0;
+        let level = 1;
+        let lives = 3;
+        let lastTime = 0;
+        let stateTimer = 0;
+        let particles = [];
+
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            const now = audioCtx.currentTime;
+
+            if (type === 'tap') {
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(320, now);
+                osc.frequency.exponentialRampToValueAtTime(440, now + 0.08);
+                gain.gain.setValueAtTime(0.15, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.08);
+                osc.start(now);
+                osc.stop(now + 0.08);
+            } else if (type === 'fall') {
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(260, now);
+                osc.frequency.exponentialRampToValueAtTime(65, now + 0.4);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            } else if (type === 'win') {
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(440, now);
+                osc.frequency.setValueAtTime(554, now + 0.1);
+                osc.frequency.setValueAtTime(659, now + 0.2);
+                gain.gain.setValueAtTime(0.25, now);
+                gain.gain.exponentialRampToValueAtTime(0.01, now + 0.4);
+                osc.start(now);
+                osc.stop(now + 0.4);
+            }
+        }
+
+        function haptic(style) {
+            if (tg && tg.HapticFeedback) {
+                if (style === 'error') tg.HapticFeedback.notificationOccurred('error');
+                else if (style === 'success') tg.HapticFeedback.notificationOccurred('success');
+                else tg.HapticFeedback.impactOccurred(style);
+            }
+        }
+
+        function resize() {
+            const container = document.getElementById('game-container');
+            width = canvas.width = container.clientWidth;
+            height = canvas.height = container.clientHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+        let walker = {
+            progress: 0,      // от 0 до 1 (путь по канату)
+            angle: 0,         // угол наклона в радианах
+            angVel: 0,        // угловая скорость завала
+            fallY: 0,         // смещение при падении
+            stepPhase: 0
+        };
+        let wind = 0;         // текущая сила ветра
+        let windTimer = 0;
+        const MAX_ANGLE = 0.88; // критический угол падения (~50 градусов)
+
+        function resetRound() {
+            gameState = 'WALKING';
+            walker.progress = 0;
+            // Начальный лёгкий наклон в случайную сторону
+            walker.angle = (Math.random() < 0.5 ? -1 : 1) * 0.12;
+            walker.angVel = 0;
+            walker.fallY = 0;
+            walker.stepPhase = 0;
+            wind = 0;
+            windTimer = 1.5;
+        }
+
+        function startGame() {
+            score = 0;
+            level = 1;
+            lives = 3;
+            particles = [];
+            overlay.style.display = 'none';
+            sendTgBtn.style.display = 'none';
+            updateUI();
+            resetRound();
+            lastTime = performance.now();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function applyBalance(dir) {
+            if (gameState !== 'WALKING') return;
+            // dir: -1 (влево), +1 (вправо)
+            walker.angVel += dir * 0.62;
+            playSound('tap');
+            haptic('light');
+
+            const btn = dir < 0 ? btnLeft : btnRight;
+            btn.classList.add('active');
+            setTimeout(() => btn.classList.remove('active'), 90);
+        }
+
+        function createParticles(x, y, color, count = 18) {
+            for (let i = 0; i < count; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 260,
+                    vy: (Math.random() - 0.5) * 260 - 40,
+                    life: 0.6,
+                    color
+                });
+            }
+        }
+
+        function updateUI() {
+            scoreEl.textContent = score;
+            levelEl.textContent = level;
+            livesEl.textContent = '❤️'.repeat(Math.max(0, lives));
+        }
+
+        function endGame() {
+            gameState = 'GAMEOVER';
+            overlayTitle.textContent = '🎪 Номер завершён!';
+            overlayDesc.innerHTML = `Ваш счёт: <b>${score}</b> очков<br>Пройдено канатов: <b>${level - 1}</b>`;
+            startBtn.textContent = 'ВЫСТУПИТЬ СНОВА';
+            overlay.style.display = 'flex';
+            if (tg && tg.platform && tg.platform !== 'unknown') {
+                sendTgBtn.style.display = 'inline-block';
+            }
+        }
+
+        sendTgBtn.addEventListener('click', () => {
+            if (tg) {
+                tg.sendData(JSON.stringify({
+                    game: 'circus_tightrope',
+                    score: score,
+                    level: level
+                }));
+            }
+        });
+
+        function update(dt) {
+            const walkSpeed = 0.085 + (level - 1) * 0.012;
+
+            if (gameState === 'WALKING') {
+                walker.progress += walkSpeed * dt;
+                walker.stepPhase += dt * 11;
+
+                // Ветер появляется со 2-го уровня
+                if (level >= 2) {
+                    windTimer -= dt;
+                    if (windTimer <= 0) {
+                        const maxWind = Math.min(0.45 + level * 0.08, 1.1);
+                        wind = (Math.random() * 2 - 1) * maxWind;
+                        windTimer = 1.8 + Math.random() * 1.5;
+                    }
+                }
+
+                // Физика перевёрнутого маятника: чем сильнее наклон, тем быстрее завал
+                const gravityTorque = Math.sin(walker.angle) * (1.85 + level * 0.15);
+                // Небольшое случайное покачивание при шаге
+                const stepWobble = Math.sin(walker.stepPhase) * 0.18;
+
+                walker.angVel += (gravityTorque + wind + stepWobble) * dt;
+                // Лёгкое сопротивление воздуха
+                walker.angVel *= Math.pow(0.45, dt);
+                walker.angle += walker.angVel * dt;
+
+                // Проверка падения
+                if (Math.abs(walker.angle) >= MAX_ANGLE) {
+                    gameState = 'FALLING';
+                    stateTimer = 0;
+                    lives--;
+                    updateUI();
+                    playSound('fall');
+                    haptic('error');
+                }
+                // Проверка успешного финиша на правой платформе
+                else if (walker.progress >= 1) {
+                    walker.progress = 1;
+                    walker.angle = 0;
+                    gameState = 'WIN_ROUND';
+                    stateTimer = 0;
+                    score += 20 * level;
+                    level++;
+                    updateUI();
+                    playSound('win');
+                    haptic('success');
+                    createParticles(width - 45, height * 0.56 - 30, '#fbbf24', 25);
+                }
+            } 
+            else if (gameState === 'FALLING') {
+                stateTimer += dt;
+                walker.fallY += 380 * dt;
+                walker.angle += (walker.angle > 0 ? 2.5 : -2.5) * dt;
+                if (stateTimer >= 1.2) {
+                    if (lives <= 0) endGame();
+                    else resetRound();
+                }
+            } 
+            else if (gameState === 'WIN_ROUND') {
+                stateTimer += dt;
+                if (stateTimer >= 1.3) {
+                    resetRound();
+                }
+            }
+
+            for (let i = particles.length - 1; i >= 0; i--) {
+                let p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+
+            // Купол цирка
+            ctx.fillStyle = '#1e0b36';
+            ctx.fillRect(0, 0, width, height);
+
+            // Лучи прожекторов
+            const grad = ctx.createRadialGradient(width / 2, 0, 20, width / 2, height * 0.6, width * 0.8);
+            grad.addColorStop(0, 'rgba(253, 224, 71, 0.14)');
+            grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, height);
+
+            const ropeY = height * 0.58;
+            const startX = 48;
+            const endX = width - 48;
+
+            // Страховочная сетка внизу
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+            ctx.lineWidth = 1.5;
+            const netY = height - 25;
+            ctx.beginPath();
+            ctx.moveTo(20, netY - 10);
+            ctx.quadraticCurveTo(width / 2, netY + 12, width - 20, netY - 10);
+            ctx.stroke();
+
+            // Левая и правая площадки под куполом
+            ctx.fillStyle = '#dc2626';
+            ctx.fillRect(0, ropeY, startX, height - ropeY);
+            ctx.fillRect(endX, ropeY, width - endX, height - ropeY);
+
+            ctx.fillStyle = '#fbbf24';
+            ctx.fillRect(0, ropeY - 4, startX + 4, 6);
+            ctx.fillRect(endX - 4, ropeY - 4, width - endX + 4, 6);
+
+            // Натянутый канат (слегка прогибается под артистом)
+            const curX = startX + (endX - startX) * walker.progress;
+            const sag = gameState === 'WALKING' ? Math.sin(walker.progress * Math.PI) * 8 : 0;
+
+            ctx.strokeStyle = '#fde68a';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(startX, ropeY);
+            if (gameState === 'WALKING') {
+                ctx.lineTo(curX, ropeY + sag);
+                ctx.lineTo(endX, ropeY);
+            } else {
+                ctx.lineTo(endX, ropeY);
+            }
+            ctx.stroke();
+
+            // Индикатор ветра (если есть ветер)
+            if (Math.abs(wind) > 0.08 && gameState === 'WALKING') {
+                ctx.fillStyle = '#38bdf8';
+                ctx.font = 'bold 16px Segoe UI, sans-serif';
+                ctx.textAlign = 'center';
+                const windText = wind > 0 ? 'ВЕТЕР ВПРАВО 💨➡️' : '⬅️💨 ВЕТЕР ВЛЕВО';
+                ctx.fillText(windText, width / 2, 42);
+            }
+
+            // Шкала баланса над артистом
+            const barW = 110;
+            const barX = width / 2 - barW / 2;
+            const barY = 62;
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+            ctx.fillRect(barX, barY, barW, 10);
+            // Зелёная зона по центру
+            ctx.fillStyle = '#10b981';
+            ctx.fillRect(width / 2 - 14, barY, 28, 10);
+            // Бегунок наклона
+            const ratio = Math.max(-1, Math.min(1, walker.angle / MAX_ANGLE));
+            const markerX = width / 2 + ratio * (barW / 2);
+            ctx.fillStyle = Math.abs(ratio) > 0.7 ? '#ef4444' : '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(markerX, barY + 5, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Отрисовка канатоходца
+            ctx.save();
+            ctx.translate(curX, ropeY + sag + walker.fallY);
+            ctx.rotate(walker.angle);
+
+            // Ноги (шагают)
+            const legSwing = gameState === 'WALKING' ? Math.sin(walker.stepPhase) * 5 : 0;
+            ctx.strokeStyle = '#fde68a';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(-3, -24); ctx.lineTo(-4 + legSwing, 0);
+            ctx.moveTo(3, -24); ctx.lineTo(4 - legSwing, 0);
+            ctx.stroke();
+
+            // Костюм акробата
+            ctx.fillStyle = '#ec4899';
+            ctx.beginPath();
+            ctx.roundRect(-8, -50, 16, 28, 4);
+            ctx.fill();
+
+            // Голова
+            ctx.fillStyle = '#fde68a';
+            ctx.beginPath();
+            ctx.arc(0, -58, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Руки держат шест
+            ctx.strokeStyle = '#fde68a';
+            ctx.lineWidth = 3.5;
+            ctx.beginPath();
+            ctx.moveTo(-8, -45); ctx.lineTo(-16, -36);
+            ctx.moveTo(8, -45); ctx.lineTo(16, -36);
+            ctx.stroke();
+
+            // Длинный балансировочный шест
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 4;
+            ctx.beginPath();
+            ctx.moveTo(-68, -34);
+            ctx.quadraticCurveTo(0, -39, 68, -34);
+            ctx.stroke();
+
+            // Кисточки на концах шеста
+            ctx.fillStyle = '#ef4444';
+            ctx.beginPath();
+            ctx.arc(-68, -34, 5, 0, Math.PI * 2);
+            ctx.arc(68, -34, 5, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+
+            // Частицы салюта
+            for (let p of particles) {
+                ctx.fillStyle = p.color;
+                ctx.globalAlpha = Math.max(0, p.life * 1.5);
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            if (gameState === 'WIN_ROUND') {
+                ctx.fillStyle = '#34d399';
+                ctx.font = 'bold 22px Segoe UI, sans-serif';
+                ctx.textAlign = 'center';
+                ctx.fillText('БРАВО! КАНАТ ПРОЙДЕН!', width / 2, ropeY - 105);
+            }
+        }
+
+        function gameLoop(now) {
+            if (gameState === 'GAMEOVER' || gameState === 'MENU') return;
+            const dt = Math.min((now - lastTime) / 1000, 0.05);
+            lastTime = now;
+
+            update(dt);
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        btnLeft.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            applyBalance(-1);
+        });
+        btnRight.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            applyBalance(1);
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') applyBalance(-1);
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') applyBalance(1);
+        });
+
+        startBtn.addEventListener('click', startGame);
+
+        resetRound();
+        gameState = 'MENU';
+        draw();
+    </script>
+</body>
+</html>
