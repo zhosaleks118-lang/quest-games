@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Машинист котла — Этап квеста</title>
+<script src="https://telegram.org"></script>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{margin:0;padding:0;background:#0f172a;color:#f1f5f9;min-height:100vh;overscroll-behavior:none}
+  body{display:flex;justify-content:center;align-items:flex-start;padding:10px}
+  .box{width:100%;max-width:520px;background:#1e293b;border:2px solid #334155;border-radius:16px;padding:12px}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:8px;gap:6px}
+  h1{margin:0;font-size:1.05rem;color:#f59e0b}
+  .btn-sm{background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700}
+  canvas{width:100%;height:245px;background:#090d16;border:2px solid #334155;border-radius:12px;display:block;margin-bottom:10px}
+  .valves{display:grid;grid-template-columns:repeat(2,1fr);gap:7px;margin-bottom:10px}
+  .v-btn{
+    display:flex;justify-content:space-between;align-items:center;
+    background:#0f172a;border:2px solid #475569;color:#f1f5f9;
+    padding:11px 10px;border-radius:10px;cursor:pointer;text-align:left;touch-action:manipulation
+  }
+  .v-btn:active{transform:scale(.97)}
+  .v-btn b{font-size:.86rem;display:block}
+  .v-btn small{font-size:.7rem;color:#94a3b8}
+  .tag{padding:4px 7px;border-radius:6px;font-size:.7rem;font-weight:800;white-space:nowrap}
+  .tag-open{background:#065f46;color:#6ee7b7;border:1px solid #10b981}
+  .tag-shut{background:#7f1d1d;color:#fca5a5;border:1px solid #ef4444}
+  .run-btn{
+    width:100%;padding:14px;border:none;border-radius:12px;
+    background:linear-gradient(135deg,#f59e0b,#d97706);color:#0f172a;
+    font-size:1rem;font-weight:800;cursor:pointer;touch-action:manipulation
+  }
+  .run-btn:active{transform:scale(.98)}
+  .msg{margin-top:8px;padding:9px;border-radius:10px;background:#0f172a;border:1px solid #334155;font-size:.82rem;text-align:center;line-height:1.35}
+  .win-box{display:none;background:#064e3b;border:2px solid #10b981;border-radius:12px;padding:14px;text-align:center;margin-top:10px}
+  .win-box.on{display:block}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="top">
+    <h1>🔥 МАШИНИСТ КОТЛА: ЗАДВИЖКИ</h1>
+    <div style="display:flex;gap:5px">
+      <button class="btn-sm" id="sndBtn" onclick="toggleSnd()">🔊</button>
+      <button class="btn-sm" onclick="resetValves()">🔄 Сброс</button>
+    </div>
+  </div>
+
+  <canvas id="cv" width="480" height="250"></canvas>
+
+  <div class="valves" id="valveGrid"></div>
+
+  <button class="run-btn" id="runBtn" onclick="startBoiler()">🔥 ЗАПУСТИТЬ КОТЁЛ И ПОДАТЬ ПАР</button>
+
+  <div class="msg" id="statusMsg">Нажимайте на задвижки, чтобы открыть путь воде в котёл и пару на турбину, перекрыв дренажи.</div>
+
+  <div class="win-box" id="winBox">
+    <h2 style="margin:0;color:#6ee7b7;font-size:1.1rem">✅ КОТЁЛ В РАБОТЕ! ПАР ПОШЁЛ НА ТУРБИНУ</h2>
+    <p style="margin:6px 0 0;color:#a7f3d0;font-size:.88rem">Отличная работа, машинист! Этап пройден — переходите в цех КИПиА.</p>
+  </div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+
+// Описание 6 задвижек (target: true = должна быть ОТКРЫТА, false = ЗАКРЫТА)
+const VALVES_INIT = [
+  {id:'З-1', name:'Вход из Химцеха',  open:false, target:true,  x:105, y:85},
+  {id:'З-2', name:'Сброс в дренаж',   open:true,  target:false, x:155, y:145},
+  {id:'З-3', name:'Вход в Котёл',     open:false, target:true,  x:210, y:85},
+  {id:'З-4', name:'Обводной байпас',  open:true,  target:false, x:275, y:185},
+  {id:'З-5', name:'Пар на Турбину',   open:false, target:true,  x:345, y:85},
+  {id:'З-6', name:'Сброс пара вверх', open:true,  target:false, x:310, y:35}
+];
+
+let valves = [], running = false, flowAnim = 0, turbineAng = 0, sndOn = true, actx = null;
+
+function sfx(type) {
+  if (!sndOn) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.connect(g); g.connect(actx.destination);
+  if (type === 'valve') {
+    o.type = 'triangle'; o.frequency.setValueAtTime(320, t); o.frequency.exponentialRampToValueAtTime(520, t + 0.1);
+    g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.1);
+    o.start(t); o.stop(t + 0.1);
+  } else if (type === 'err') {
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(160, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.35);
+    g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.01, t + 0.35);
+    o.start(t); o.stop(t + 0.35);
+  } else if (type === 'win') {
+    Array.of(440, 554, 659, 880).forEach((f, i) => {
+      const o2 = actx.createOscillator(), g2 = actx.createGain();
+      o2.connect(g2); g2.connect(actx.destination);
+      o2.type = 'triangle'; o2.frequency.setValueAtTime(f, t + i*0.1);
+      g2.gain.setValueAtTime(0.2, t + i*0.1); g2.gain.exponentialRampToValueAtTime(0.01, t + i*0.1 + 0.35);
+      o2.start(t + i*0.1); o2.stop(t + i*0.1 + 0.35);
+    });
+  }
+}
+
+function toggleSnd() {
+  sndOn = !sndOn;
+  document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
+}
+
+function resetValves() {
+  running = false;
+  flowAnim = 0;
+  valves = VALVES_INIT.map(v => ({...v}));
+  document.getElementById('winBox').classList.remove('on');
+  document.getElementById('runBtn').disabled = false;
+  document.getElementById('statusMsg').innerHTML = 'Нажимайте на задвижки, чтобы открыть путь воде в котёл и пару на турбину, перекрыв дренажи.';
+  renderButtons();
+}
+
+function toggleValve(idx) {
+  if (running) return;
+  valves[idx].open = !valves[idx].open;
+  sfx('valve');
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+  renderButtons();
+}
+
+function renderButtons() {
+  const grid = document.getElementById('valveGrid');
+  grid.innerHTML = '';
+  valves.forEach((v, idx) => {
+    const btn = document.createElement('button');
+    btn.className = 'v-btn';
+    btn.onclick = () => toggleValve(idx);
+    btn.innerHTML = `
+      <div><b>${v.id}: ${v.name}</b><small>${v.open ? 'Проход свободен' : 'Магистраль перекрыта'}</small></div>
+      <span class="tag ${v.open ? 'tag-open' : 'tag-shut'}">${v.open ? 'ОТКР' : 'ЗАКР'}</span>
+    `;
+    grid.appendChild(btn);
+  });
+}
+
+function startBoiler() {
+  if (running) return;
+  const v1 = valves[0].open, v2 = valves[1].open, v3 = valves[2].open;
+  const v4 = valves[3].open, v5 = valves[4].open, v6 = valves[5].open;
+
+  let error = '';
+  if (!v1) error = '❌ Вода не поступает из Химцеха! Откройте задвижку З-1.';
+  else if (v2) error = '❌ Вся вода уходит в дренаж! Закройте задвижку З-2.';
+  else if (!v3) error = '❌ Вода не попадает в барабан котла! Откройте задвижку З-3.';
+  else if (v4) error = '❌ Вода уходит в обводной байпас мимо котла! Закройте З-4.';
+  else if (v6) error = '❌ Весь пар стравливается в атмосферу! Закройте задвижку З-6.';
+  else if (!v5) error = '❌ Пар заперт перед турбиной! Откройте задвижку З-5.';
+
+  if (error) {
+    sfx('err');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+    document.getElementById('statusMsg').innerHTML = `<b style="color:#ef4444">${error}</b>`;
+    return;
+  }
+
+  running = true;
+  document.getElementById('runBtn').disabled = true;
+  document.getElementById('statusMsg').innerHTML = '<b style="color:#10b981">🔥 Давление пара в норме! Турбина набирает обороты...</b>';
+  sfx('win');
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  setTimeout(() => {
+    document.getElementById('winBox').classList.add('on');
+  }, 900);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, 480, 250);
+
+  // Трубопроводы (фон)
+  ctx.lineWidth = 10;
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#334155';
+
+  // Главная горизонтальная магистраль (ХВО -> Котёл -> Турбина)
+  ctx.beginPath(); ctx.moveTo(65, 85); ctx.lineTo(395, 85); ctx.stroke();
+  // Ответвление дренажа (З-2)
+  ctx.beginPath(); ctx.moveTo(155, 85); ctx.lineTo(155, 185); ctx.stroke();
+  // Обводной байпас (З-4)
+  ctx.beginPath(); ctx.moveTo(185, 85); ctx.lineTo(185, 185); ctx.lineTo(325, 185); ctx.lineTo(325, 85); ctx.stroke();
+  // Сброс пара вверх (З-6)
+  ctx.beginPath(); ctx.moveTo(310, 85); ctx.lineTo(310, 18); ctx.stroke();
+
+  // Анимация потока воды и пара при запуске
+  if (running) {
+    flowAnim = (flowAnim + 2) % 24;
+    ctx.lineWidth = 5;
+    ctx.setLineDash([12, 12]);
+    ctx.lineDashOffset = -flowAnim;
+
+    // Вода (синяя) от ХВО до котла
+    ctx.strokeStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(65, 85); ctx.lineTo(235, 85); ctx.stroke();
+
+    // Пар (оранжевый) от котла до турбины
+    ctx.strokeStyle = '#f97316';
+    ctx.beginPath(); ctx.moveTo(275, 85); ctx.lineTo(395, 85); ctx.stroke();
+    ctx.setLineDash([]);
+    turbineAng += 0.15;
+  }
+
+  // Блок 1: Бак Химцеха
+  ctx.fillStyle = '#0284c7'; ctx.strokeStyle = '#7dd3fc'; ctx.lineWidth = 2;
+  ctx.fillRect(15, 50, 55, 70); ctx.strokeRect(15, 50, 55, 70);
+  ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif';
+  ctx.fillText('ХИМЦЕХ', 19, 89);
+
+  // Блок 2: Котёл
+  ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#f59e0b'; ctx.lineWidth = 3;
+  ctx.fillRect(225, 42, 60, 95); ctx.strokeRect(225, 42, 60, 95);
+  ctx.fillStyle = '#fbbf24'; ctx.font = 'bold 12px sans-serif';
+  ctx.fillText('КОТЁЛ', 234, 65);
+
+  // Пламя в топке котла
+  if (running) {
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.moveTo(238, 128); ctx.lineTo(246, 106 - Math.random()*6); ctx.lineTo(255, 122);
+    ctx.lineTo(264, 104 - Math.random()*6); ctx.lineTo(272, 128); ctx.fill();
+  }
+
+  // Блок 3: Турбина
+  ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#10b981'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(425, 85, 34, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.save();
+  ctx.translate(425, 85);
+  ctx.rotate(turbineAng);
+  ctx.strokeStyle = '#6ee7b7'; ctx.lineWidth = 3;
+  for (let i = 0; i < 4; i++) {
+    ctx.rotate(Math.PI / 4);
+    ctx.beginPath(); ctx.moveTo(-22, 0); ctx.lineTo(22, 0); ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle = '#a7f3d0'; ctx.font = 'bold 10px sans-serif';
+  ctx.fillText('ТУРБИНА', 402, 134);
+
+  // Подписи дренажа и сброса
+  ctx.fillStyle = '#94a3b8'; ctx.font = '10px sans-serif';
+  ctx.fillText('ДРЕНАЖ', 132, 202);
+  ctx.fillText('СБРОС ПАРА', 324, 24);
+
+  // Отрисовка 6 задвижек на схеме
+  valves.forEach(v => {
+    ctx.fillStyle = v.open ? '#10b981' : '#ef4444';
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(v.x, v.y, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 10px sans-serif';
+    ctx.fillText(v.id, v.x - 9, v.y + 3);
+  });
+}
+
+function loop() { draw(); requestAnimationFrame(loop); }
+resetValves();
+loop();
+</script>
+</body>
+</html>

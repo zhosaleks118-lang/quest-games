@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Химлаборатория ТЭЦ — Этап квеста</title>
+<script src="https://telegram.org"></script>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{margin:0;padding:0;background:#0f172a;color:#f1f5f9;min-height:100vh;overscroll-behavior:none}
+  body{display:flex;justify-content:center;align-items:flex-start;padding:10px}
+  .box{width:100%;max-width:500px;background:#1e293b;border:2px solid #334155;border-radius:16px;padding:14px}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:10px;gap:6px}
+  h1{margin:0;font-size:1.05rem;color:#38bdf8}
+  .btn-sm{background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700}
+  .lab-view{display:grid;grid-template-columns:110px 1fr;gap:12px;background:#0f172a;border:1px solid #334155;border-radius:12px;padding:12px;margin-bottom:10px;align-items:center}
+  .flask{
+    position:relative;width:96px;height:145px;margin:0 auto;
+    border:4px solid #94a3b8;border-top:none;border-radius:0 0 24px 24px;
+    background:#020617;overflow:hidden;box-shadow:inset 0 0 15px rgba(0,0,0,.6)
+  }
+  .liquid{
+    position:absolute;bottom:0;left:0;right:0;height:82%;
+    background:#65743a;transition:background .4s ease,height .3s ease
+  }
+  .bubble{
+    position:absolute;bottom:10px;width:8px;height:8px;border-radius:50%;
+    background:rgba(255,255,255,.45);animation:rise 2s infinite ease-in
+  }
+  @keyframes rise{0%{transform:translateY(0);opacity:.8}100%{transform:translateY(-110px);opacity:0}}
+  .meters{display:flex;flex-direction:column;gap:10px}
+  .m-row{font-size:.8rem}
+  .m-head{display:flex;justify-content:space-between;margin-bottom:4px;font-weight:600}
+  .bar{position:relative;height:14px;background:#1e293b;border-radius:7px;overflow:hidden;border:1px solid #334155}
+  .zone{position:absolute;top:0;bottom:0;background:rgba(16,185,129,.35);border-left:2px solid #10b981;border-right:2px solid #10b981}
+  .fill{height:100%;width:50%;background:#f59e0b;transition:width .25s ease,background .25s ease}
+  .reagents{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+  .r-btn{
+    display:flex;justify-content:space-between;align-items:center;
+    background:#0f172a;border:2px solid #334155;color:#f1f5f9;
+    padding:12px 14px;border-radius:12px;cursor:pointer;text-align:left;touch-action:manipulation
+  }
+  .r-btn:active{border-color:#38bdf8;background:#172554;transform:scale(.98)}
+  .r-btn b{font-size:.95rem;color:#38bdf8;display:block}
+  .r-btn small{font-size:.76rem;color:#94a3b8}
+  .r-tag{background:#1e293b;padding:5px 8px;border-radius:6px;font-size:.75rem;font-weight:700;color:#e2e8f0;white-space:nowrap}
+  .check-btn{
+    width:100%;padding:14px;border:none;border-radius:12px;
+    background:linear-gradient(135deg,#10b981,#059669);color:#fff;
+    font-size:1rem;font-weight:800;cursor:pointer;touch-action:manipulation
+  }
+  .check-btn:disabled{background:#334155;color:#64748b;cursor:not-allowed}
+  .win-box{display:none;background:#064e3b;border:2px dashed #10b981;border-radius:12px;padding:12px;text-align:center;margin-top:10px}
+  .win-box.on{display:block}
+  .code{font-size:1.65rem;font-weight:800;color:#6ee7b7;letter-spacing:2px;margin:4px 0;user-select:all}
+  .b-copy{background:#10b981;border:none;color:#022c22;width:100%;margin-top:6px;padding:12px;border-radius:8px;font-size:.95rem;font-weight:800;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="top">
+    <h1>🧪 ХИМЛАБОРАТОРИЯ ТЭЦ</h1>
+    <div style="display:flex;gap:5px">
+      <button class="btn-sm" id="sndBtn" onclick="toggleSnd()">🔊</button>
+      <button class="btn-sm" onclick="newSample()">🔄 Новая проба</button>
+    </div>
+  </div>
+
+  <div class="lab-view">
+    <div class="flask">
+      <div class="liquid" id="liquid">
+        <div class="bubble" style="left:20%;animation-delay:0s"></div>
+        <div class="bubble" style="left:55%;animation-delay:.7s"></div>
+        <div class="bubble" style="left:75%;animation-delay:1.3s"></div>
+      </div>
+    </div>
+
+    <div class="meters">
+      <div class="m-row">
+        <div class="m-head"><span>1. Жёсткость (накипь)</span><span id="vHard">80%</span></div>
+        <div class="bar"><div class="zone" style="left:0%;width:18%"></div><div class="fill" id="fHard"></div></div>
+      </div>
+      <div class="m-row">
+        <div class="m-head"><span>2. Кислород O₂ (ржавчина)</span><span id="vOxy">75%</span></div>
+        <div class="bar"><div class="zone" style="left:0%;width:18%"></div><div class="fill" id="fOxy"></div></div>
+      </div>
+      <div class="m-row">
+        <div class="m-head"><span>3. Кислотность (pH)</span><span id="vPh">25%</span></div>
+        <div class="bar"><div class="zone" style="left:42%;width:16%"></div><div class="fill" id="fPh"></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="reagents">
+    <button class="r-btn" onclick="applyReagent('resin')">
+      <div><b>🧂 Na-катионитовый фильтр</b><small>Убирает соли жёсткости, немного снижает pH</small></div>
+      <span class="r-tag">-25% Соли</span>
+    </button>
+    <button class="r-btn" onclick="applyReagent('deaer')">
+      <div><b>♨️ Термический деаэратор</b><small>Выпаривает растворённый кислород из воды</small></div>
+      <span class="r-tag">-25% O₂</span>
+    </button>
+    <button class="r-btn" onclick="applyReagent('phUp')">
+      <div><b>💧 Щелочной корректор (+)</b><small>Повышает уровень pH до нейтральной нормы</small></div>
+      <span class="r-tag">+12% pH</span>
+    </button>
+    <button class="r-btn" onclick="applyReagent('phDn')">
+      <div><b>🍋 Кислотный корректор (-)</b><small>Снижает уровень pH, если переборщили</small></div>
+      <span class="r-tag">-12% pH</span>
+    </button>
+  </div>
+
+  <button class="check-btn" id="doneBtn" onclick="finishLab()" disabled>Приведите все 3 шкалы в зелёную зону</button>
+
+  <div class="win-box" id="winBox">
+    <h2 style="margin:0;color:#6ee7b7;font-size:1.1rem">✅ ВОДА ОЧИЩЕНА! ДОПУСК В КОТЁЛ ВЫДАН</h2>
+    <p style="margin:6px 0 0;color:#a7f3d0;font-size:.88rem">Химлаборатория даёт добро! Этап пройден — переходите к машинисту котла.</p>
+  </div>
+</div>
+
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+let hard = 80, oxy = 75, ph = 25, solved = false, sndOn = true, actx = null;
+
+function sfx(type) {
+  if (!sndOn) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.connect(g); g.connect(actx.destination);
+  if (type === 'drop') {
+    o.type = 'sine'; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(880, t + 0.14);
+    g.gain.setValueAtTime(0.16, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    o.start(t); o.stop(t + 0.14);
+  } else if (type === 'win') {
+    Array.of(523, 659, 784, 1046).forEach((f, i) => {
+      const o2 = actx.createOscillator(), g2 = actx.createGain();
+      o2.connect(g2); g2.connect(actx.destination);
+      o2.type = 'triangle'; o2.frequency.setValueAtTime(f, t + i*0.1);
+      g2.gain.setValueAtTime(0.2, t + i*0.1); g2.gain.exponentialRampToValueAtTime(0.01, t + i*0.1 + 0.35);
+      o2.start(t + i*0.1); o2.stop(t + i*0.1 + 0.35);
+    });
+  }
+}
+
+function toggleSnd() {
+  sndOn = !sndOn;
+  document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
+}
+
+function clamp(v) { return Math.max(0, Math.min(100, Math.round(v))); }
+
+function newSample() {
+  solved = false;
+  hard = 65 + Math.floor(Math.random() * 25);
+  oxy = 60 + Math.floor(Math.random() * 30);
+  ph = Math.random() < 0.5 ? 20 + Math.floor(Math.random() * 14) : 68 + Math.floor(Math.random() * 18);
+  document.getElementById('winBox').classList.remove('on');
+  updateUI();
+}
+
+function applyReagent(type) {
+  if (solved) return;
+  sfx('drop');
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+
+  if (type === 'resin') {
+    hard = clamp(hard - 25);
+    ph = clamp(ph - 5);
+  } else if (type === 'deaer') {
+    oxy = clamp(oxy - 25);
+  } else if (type === 'phUp') {
+    ph = clamp(ph + 12);
+  } else if (type === 'phDn') {
+    ph = clamp(ph - 12);
+  }
+  updateUI();
+}
+
+function updateUI() {
+  const okHard = hard <= 18;
+  const okOxy = oxy <= 18;
+  const okPh = ph >= 42 && ph <= 58;
+
+  document.getElementById('vHard').textContent = hard + '%';
+  document.getElementById('fHard').style.width = hard + '%';
+  document.getElementById('fHard').style.background = okHard ? '#10b981' : '#f59e0b';
+
+  document.getElementById('vOxy').textContent = oxy + '%';
+  document.getElementById('fOxy').style.width = oxy + '%';
+  document.getElementById('fOxy').style.background = okOxy ? '#10b981' : '#f59e0b';
+
+  document.getElementById('vPh').textContent = ph + '%';
+  document.getElementById('fPh').style.width = ph + '%';
+  document.getElementById('fPh').style.background = okPh ? '#10b981' : '#ef4444';
+
+  const dirt = (hard + oxy) / 200;
+  const r = Math.round(14 + dirt * 95);
+  const g = Math.round(165 - dirt * 45);
+  const b = Math.round(233 - dirt * 170);
+  document.getElementById('liquid').style.background = `rgb(${r}, ${g}, ${b})`;
+
+  const allOk = okHard && okOxy && okPh;
+  const btn = document.getElementById('doneBtn');
+  btn.disabled = !allOk;
+  btn.textContent = allOk ? '✅ ВЫДАТЬ ДОПУСК ВОДЫ В КОТЁЛ!' : 'Приведите все 3 шкалы в зелёную зону';
+}
+
+function finishLab() {
+  if (solved) return;
+  solved = true;
+  sfx('win');
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  document.getElementById('doneBtn').disabled = true;
+  document.getElementById('winBox').classList.add('on');
+}
+
+newSample();
+</script>
+</body>
+</html>

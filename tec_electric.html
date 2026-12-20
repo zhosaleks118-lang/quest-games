@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Электроцех ТЭЦ — Финал квеста</title>
+<script src="https://telegram.org"></script>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{margin:0;padding:0;background:#0f172a;color:#f1f5f9;min-height:100vh;overscroll-behavior:none}
+  body{display:flex;justify-content:center;align-items:flex-start;padding:10px}
+  .box{width:100%;max-width:520px;background:#1e293b;border:2px solid #334155;border-radius:16px;padding:12px}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:8px;gap:6px}
+  h1{margin:0;font-size:1.05rem;color:#facc15}
+  .btn-sm{background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700}
+  .hud{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:8px}
+  .stat{background:#0f172a;border:1px solid #334155;border-radius:10px;padding:6px;text-align:center}
+  .stat span{display:block;font-size:.66rem;color:#94a3b8}
+  .stat b{font-size:.95rem;margin-top:2px;display:block}
+  canvas{width:100%;height:230px;background:#090d16;border:2px solid #334155;border-radius:12px;display:block;margin-bottom:8px}
+  .ctrl-card{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:10px;margin-bottom:8px}
+  .ctrl-head{display:flex;justify-content:space-between;font-size:.82rem;font-weight:700;margin-bottom:6px}
+  .s-row{display:grid;grid-template-columns:46px 1fr 46px;gap:8px;align-items:center}
+  .step-btn{
+    height:40px;border:1px solid #475569;background:#1e293b;color:#fff;
+    border-radius:8px;font-size:1.25rem;font-weight:800;cursor:pointer;touch-action:manipulation
+  }
+  .step-btn:active{background:#eab308;color:#0f172a}
+  input[type=range]{width:100%;height:34px;accent-color:#facc15;cursor:pointer;touch-action:pan-x}
+  .sync-lamp{
+    padding:8px;border-radius:8px;text-align:center;font-size:.84rem;font-weight:800;
+    background:#1e293b;color:#94a3b8;border:1px solid #475569;margin-bottom:8px;transition:all .15s
+  }
+  .sync-lamp.ready{background:#065f46;color:#6ee7b7;border-color:#10b981;box-shadow:0 0 15px rgba(16,185,129,.45)}
+  .switch-btn{
+    width:100%;padding:15px;border:none;border-radius:12px;
+    background:linear-gradient(135deg,#eab308,#ca8a04);color:#0f172a;
+    font-size:1.02rem;font-weight:900;cursor:pointer;touch-action:manipulation;letter-spacing:.5px
+  }
+  .switch-btn:active{transform:scale(.98)}
+  .switch-btn:disabled{opacity:.45;cursor:not-allowed}
+  .msg{margin-top:8px;padding:8px;border-radius:8px;background:#0f172a;border:1px solid #334155;font-size:.8rem;text-align:center}
+  .win-box{display:none;background:#064e3b;border:2px solid #10b981;border-radius:12px;padding:14px;text-align:center;margin-top:10px}
+  .win-box.on{display:block}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="top">
+    <h1>⚡ ЭЛЕКТРОЦЕХ: ФАЗИРОВКА</h1>
+    <div style="display:flex;gap:5px">
+      <button class="btn-sm" id="sndBtn" onclick="toggleSnd()">🔊</button>
+      <button class="btn-sm" onclick="resetGen()">🔄 Сброс</button>
+    </div>
+  </div>
+
+  <div class="hud">
+    <div class="stat"><span>Частота Сети</span><b style="color:#10b981">50.0 Гц</b></div>
+    <div class="stat"><span>Генератор</span><b id="hFreq" style="color:#facc15">48.5 Гц</b></div>
+    <div class="stat"><span>Угол фаз</span><b id="hDiff" style="color:#ef4444">120°</b></div>
+  </div>
+
+  <canvas id="cv" width="480" height="230"></canvas>
+
+  <div class="sync-lamp" id="syncLamp">⏳ ФАЗЫ НЕ СОВПАДАЮТ — ПОДСТРОЙТЕ ЧАСТОТУ</div>
+
+  <div class="ctrl-card">
+    <div class="ctrl-head">
+      <span>Обороты турбогенератора (частота)</span>
+      <span style="color:#94a3b8">Цель: совместить A, B, C</span>
+    </div>
+    <div class="s-row">
+      <button class="step-btn" onclick="nudgeFreq(-0.2)">−</button>
+      <input type="range" id="fSlider" min="47.0" max="53.0" step="0.1" value="48.5" oninput="onFreqChange()">
+      <button class="step-btn" onclick="nudgeFreq(0.2)">+</button>
+    </div>
+  </div>
+
+  <button class="switch-btn" id="mainBtn" onclick="engageBreaker()">⚡ ВКЛЮЧИТЬ ГЕНЕРАТОР В СЕТЬ</button>
+
+  <div class="msg" id="statusMsg">Совместите вращающиеся лучи генератора (A, B, C) с неподвижными метками сети и нажмите рубильник!</div>
+
+  <div class="win-box" id="winBox">
+    <h2 style="margin:0;color:#6ee7b7;font-size:1.15rem">🎉 ДА БУДЕТ СВЕТ! ТЭЦ В СЕТИ!</h2>
+    <p style="margin:6px 0 0;color:#a7f3d0;font-size:.9rem">Все три фазы синхронизированы! Вы зажгли свет в городе и блестяще справились с работой родителей!</p>
+  </div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+
+let netPhase = 0;
+let genPhase = 2.2;
+let genFreq = 48.5;
+let synced = false;
+let flashErr = 0;
+let sndOn = true, actx = null;
+
+// Цвета трёх фаз по стандарту (A - жёлтый, B - зелёный, C - красный)
+const PHASES = [
+  {label: 'A', color: '#facc15', offset: 0},
+  {label: 'B', color: '#10b981', offset: (Math.PI * 2) / 3},
+  {label: 'C', color: '#ef4444', offset: (Math.PI * 4) / 3}
+];
+
+function sfx(type) {
+  if (!sndOn) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.connect(g); g.connect(actx.destination);
+  if (type === 'tick') {
+    o.type = 'sine'; o.frequency.setValueAtTime(680, t);
+    g.gain.setValueAtTime(0.05, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.04);
+    o.start(t); o.stop(t + 0.04);
+  } else if (type === 'zap') {
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(110, t); o.frequency.linearRampToValueAtTime(45, t + 0.45);
+    g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.01, t + 0.45);
+    o.start(t); o.stop(t + 0.45);
+  } else if (type === 'win') {
+    Array.of(523, 659, 784, 1046).forEach((f, i) => {
+      const o2 = actx.createOscillator(), g2 = actx.createGain();
+      o2.connect(g2); g2.connect(actx.destination);
+      o2.type = 'triangle'; o2.frequency.setValueAtTime(f, t + i*0.1);
+      g2.gain.setValueAtTime(0.22, t + i*0.1); g2.gain.exponentialRampToValueAtTime(0.01, t + i*0.1 + 0.4);
+      o2.start(t + i*0.1); o2.stop(t + i*0.1 + 0.4);
+    });
+  }
+}
+
+function toggleSnd() {
+  sndOn = !sndOn;
+  document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
+}
+
+function resetGen() {
+  synced = false;
+  flashErr = 0;
+  genFreq = Math.random() < 0.5 ? 48.4 : 51.6;
+  genPhase = 1.8 + Math.random() * 2.5;
+  document.getElementById('fSlider').value = genFreq.toFixed(1);
+  document.getElementById('fSlider').disabled = false;
+  document.getElementById('mainBtn').disabled = false;
+  document.getElementById('winBox').classList.remove('on');
+  document.getElementById('statusMsg').innerHTML = 'Совместите вращающиеся лучи генератора (A, B, C) с неподвижными метками сети и нажмите рубильник!';
+  onFreqChange(false);
+}
+
+function nudgeFreq(delta) {
+  if (synced) return;
+  const sl = document.getElementById('fSlider');
+  sl.value = (Number(sl.value) + delta).toFixed(1);
+  onFreqChange(true);
+}
+
+function onFreqChange(playSound = true) {
+  if (synced) return;
+  genFreq = Number(document.getElementById('fSlider').value);
+  document.getElementById('hFreq').textContent = genFreq.toFixed(1) + ' Гц';
+  if (playSound) sfx('tick');
+}
+
+function getAngleDiff() {
+  // Разница фаз в радианах от -PI до PI
+  let d = (genPhase - netPhase) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+function engageBreaker() {
+  if (synced) return;
+  const degDiff = Math.abs(Math.round(getAngleDiff() * 180 / Math.PI));
+  const freqDiff = Math.abs(genFreq - 50.0);
+
+  if (degDiff <= 14 && freqDiff <= 0.6) {
+    synced = true;
+    genFreq = 50.0;
+    genPhase = netPhase;
+    document.getElementById('hFreq').textContent = '50.0 Гц';
+    document.getElementById('fSlider').value = '50.0';
+    document.getElementById('fSlider').disabled = true;
+    document.getElementById('mainBtn').disabled = true;
+    document.getElementById('statusMsg').innerHTML = '<b style="color:#10b981">⚡ Выключатель включён! Энергия пошла в городскую сеть!</b>';
+    document.getElementById('winBox').classList.add('on');
+    sfx('win');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  } else {
+    flashErr = 25;
+    sfx('zap');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+    let reason = degDiff > 14 ? `фазы не совпали (ошибка ${degDiff}°)` : 'слишком большая разница частот';
+    document.getElementById('statusMsg').innerHTML = `<b style="color:#ef4444">💥 СРАБОТАЛА ЗАЩИТА (${reason})! Дождитесь совпадения лучей A, B, C.</b>`;
+  }
+}
+
+function update() {
+  if (flashErr > 0) flashErr--;
+
+  if (synced) {
+    netPhase += 0.04;
+    genPhase = netPhase;
+  } else {
+    // Относительное вращение фаз генератора относительно сети
+    const slip = (genFreq - 50.0) * 0.022;
+    genPhase += slip;
+  }
+
+  const degDiff = Math.abs(Math.round(getAngleDiff() * 180 / Math.PI));
+  const freqDiff = Math.abs(genFreq - 50.0);
+  const isReady = degDiff <= 14 && freqDiff <= 0.6;
+
+  const elDiff = document.getElementById('hDiff');
+  elDiff.textContent = degDiff + '°';
+  elDiff.className = isReady ? '' : '';
+  elDiff.style.color = isReady ? '#10b981' : '#ef4444';
+
+  const lamp = document.getElementById('syncLamp');
+  if (synced) {
+    lamp.className = 'sync-lamp ready';
+    lamp.textContent = '✅ ГЕНЕРАТОР СИНХРОНИЗИРОВАН С СЕТЬЮ (50.0 Гц)';
+  } else if (isReady) {
+    lamp.className = 'sync-lamp ready';
+    lamp.textContent = '🟢 ФАЗЫ СОВПАЛИ! ЖМИТЕ РУБИЛЬНИК!';
+  } else {
+    lamp.className = 'sync-lamp';
+    lamp.textContent = '⏳ ФАЗЫ НЕ СОВПАДАЮТ — ПОДСТРОЙТЕ ЧАСТОТУ';
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, 480, 230);
+
+  if (flashErr > 0 && flashErr % 4 < 2) {
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.25)';
+    ctx.fillRect(0, 0, 480, 230);
+  }
+
+  // 1. Слева: Синхроноскоп (векторы 3 фаз A, B, C)
+  const cx = 115, cy = 118, R = 76;
+  ctx.strokeStyle = '#334155'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+
+  ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 11px sans-serif';
+  ctx.fillText('СИНХРОНОСКОП (A-B-C)', 46, 22);
+
+  PHASES.forEach(p => {
+    const netAng = -Math.PI / 2 + p.offset;
+    const mx = cx + Math.cos(netAng) * (R + 12);
+    const my = cy + Math.sin(netAng) * (R + 12);
+
+    // Неподвижные метки фаз сети на ободе
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(cx + Math.cos(netAng)*R, cy + Math.sin(netAng)*R, 6, 0, Math.PI*2); ctx.fill();
+    ctx.font = 'bold 12px sans-serif';
+    ctx.fillText(p.label, mx - 4, my + 4);
+
+    // Вращающиеся лучи генератора
+    const gAng = netAng + getAngleDiff();
+    ctx.strokeStyle = p.color;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(gAng) * (R - 8), cy + Math.sin(gAng) * (R - 8));
+    ctx.stroke();
+  });
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.fill();
+
+  // 2. Справа: Город, в котором зажигается свет при победе!
+  ctx.fillStyle = '#94a3b8'; ctx.font = 'bold 11px sans-serif';
+  ctx.fillText('ГОРОДСКАЯ ЭНЕРГОСЕТЬ', 280, 22);
+
+  // Дома
+  const houses = [
+    {x: 255, y: 80, w: 58, h: 125, cols: 2, rows: 4},
+    {x: 325, y: 55, w: 68, h: 150, cols: 3, rows: 5},
+    {x: 405, y: 95, w: 55, h: 110, cols: 2, rows: 3}
+  ];
+
+  houses.forEach(h => {
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 2;
+    ctx.fillRect(h.x, h.y, h.w, h.h);
+    ctx.strokeRect(h.x, h.y, h.w, h.h);
+
+    const padX = (h.w - h.cols * 12) / (h.cols + 1);
+    const padY = (h.h - h.rows * 14) / (h.rows + 1);
+
+    for (let r = 0; r < h.rows; r++) {
+      for (let c = 0; c < h.cols; c++) {
+        const wx = h.x + padX + c * (12 + padX);
+        const wy = h.y + padY + r * (14 + padY);
+        ctx.fillStyle = synced ? '#facc15' : '#0f172a';
+        ctx.fillRect(wx, wy, 12, 14);
+      }
+    }
+  });
+
+  // Линия электропередачи от центра к городу
+  ctx.strokeStyle = synced ? '#facc15' : '#334155';
+  ctx.lineWidth = synced ? 3 : 2;
+  ctx.beginPath();
+  ctx.moveTo(205, 118);
+  ctx.lineTo(255, 118);
+  ctx.stroke();
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+resetGen();
+loop();
+</script>
+</body>
+</html>

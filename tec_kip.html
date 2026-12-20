@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Цех КИПиА — Этап квеста</title>
+<script src="https://telegram.org"></script>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{margin:0;padding:0;background:#0f172a;color:#f1f5f9;min-height:100vh;overscroll-behavior:none}
+  body{display:flex;justify-content:center;align-items:flex-start;padding:10px}
+  .box{width:100%;max-width:520px;background:#1e293b;border:2px solid #334155;border-radius:16px;padding:12px}
+  .top{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:8px;margin-bottom:10px;gap:6px}
+  h1{margin:0;font-size:1.05rem;color:#38bdf8}
+  .btn-sm{background:#0f172a;border:1px solid #475569;color:#e2e8f0;padding:7px 10px;border-radius:8px;cursor:pointer;font-size:.8rem;font-weight:700}
+  .gauges{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+  .g-card{background:#0f172a;border:2px solid #334155;border-radius:12px;padding:8px 4px;text-align:center;transition:border-color .25s}
+  .g-card.ok{border-color:#10b981;background:#052e16}
+  .g-title{font-size:.72rem;color:#94a3b8;font-weight:600;margin-bottom:4px}
+  .g-val{font-size:.95rem;font-weight:800;margin-top:4px}
+  .g-ref{font-size:.68rem;color:#10b981;margin-top:2px}
+  .sliders{display:flex;flex-direction:column;gap:9px;margin-bottom:10px}
+  .s-card{background:#0f172a;border:1px solid #334155;border-radius:12px;padding:10px}
+  .s-head{display:flex;justify-content:space-between;align-items:center;font-size:.84rem;font-weight:700;margin-bottom:6px}
+  .s-row{display:grid;grid-template-columns:42px 1fr 42px;gap:8px;align-items:center}
+  .step-btn{
+    height:38px;border:1px solid #475569;background:#1e293b;color:#fff;
+    border-radius:8px;font-size:1.2rem;font-weight:800;cursor:pointer;touch-action:manipulation
+  }
+  .step-btn:active{background:#0284c7;border-color:#38bdf8}
+  input[type=range]{width:100%;height:34px;accent-color:#38bdf8;cursor:pointer;touch-action:pan-x}
+  .done-btn{
+    width:100%;padding:14px;border:none;border-radius:12px;
+    background:linear-gradient(135deg,#10b981,#059669);color:#fff;
+    font-size:1rem;font-weight:800;cursor:pointer;touch-action:manipulation
+  }
+  .done-btn:disabled{background:#334155;color:#64748b;cursor:not-allowed}
+  .win-box{display:none;background:#064e3b;border:2px solid #10b981;border-radius:12px;padding:14px;text-align:center;margin-top:10px}
+  .win-box.on{display:block}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="top">
+    <h1>🎛️ ЦЕХ КИПиА: КАЛИБРОВКА</h1>
+    <div style="display:flex;gap:5px">
+      <button class="btn-sm" id="sndBtn" onclick="toggleSnd()">🔊</button>
+      <button class="btn-sm" onclick="randomizeSensors()">🔄 Сбить датчики</button>
+    </div>
+  </div>
+
+  <div class="gauges">
+    <div class="g-card" id="card0">
+      <div class="g-title">Давление пара</div>
+      <canvas id="cv0" width="120" height="80"></canvas>
+      <div class="g-val" id="val0">100 атм</div>
+      <div class="g-ref">Норма: 140 атм</div>
+    </div>
+    <div class="g-card" id="card1">
+      <div class="g-title">Температура</div>
+      <canvas id="cv1" width="120" height="80"></canvas>
+      <div class="g-val" id="val1">500 °C</div>
+      <div class="g-ref">Норма: 540 °C</div>
+    </div>
+    <div class="g-card" id="card2">
+      <div class="g-title">Уровень воды</div>
+      <canvas id="cv2" width="120" height="80"></canvas>
+      <div class="g-val" id="val2">-40 мм</div>
+      <div class="g-ref">Норма: 0 мм</div>
+    </div>
+  </div>
+
+  <div class="sliders">
+    <div class="s-card">
+      <div class="s-head"><span>1. Датчик давления (атм)</span><span id="st0" style="color:#f59e0b">Требует настройки</span></div>
+      <div class="s-row">
+        <button class="step-btn" onclick="nudge(0,-1)">−</button>
+        <input type="range" id="sl0" min="80" max="200" value="100" oninput="onSlide(0)">
+        <button class="step-btn" onclick="nudge(0,1)">+</button>
+      </div>
+    </div>
+
+    <div class="s-card">
+      <div class="s-head"><span>2. Датчик температуры (°C)</span><span id="st1" style="color:#f59e0b">Требует настройки</span></div>
+      <div class="s-row">
+        <button class="step-btn" onclick="nudge(1,-1)">−</button>
+        <input type="range" id="sl1" min="480" max="600" value="500" oninput="onSlide(1)">
+        <button class="step-btn" onclick="nudge(1,1)">+</button>
+      </div>
+    </div>
+
+    <div class="s-card">
+      <div class="s-head"><span>3. Уровнемер барабана (мм)</span><span id="st2" style="color:#f59e0b">Требует настройки</span></div>
+      <div class="s-row">
+        <button class="step-btn" onclick="nudge(2,-1)">−</button>
+        <input type="range" id="sl2" min="-60" max="60" value="-40" oninput="onSlide(2)">
+        <button class="step-btn" onclick="nudge(2,1)">+</button>
+      </div>
+    </div>
+  </div>
+
+  <button class="done-btn" id="doneBtn" onclick="finishKip()" disabled>Выставьте все 3 прибора на норму</button>
+
+  <div class="win-box" id="winBox">
+    <h2 style="margin:0;color:#6ee7b7;font-size:1.1rem">✅ ВСЕ ПРИБОРЫ ОТКАЛИБРОВАНЫ!</h2>
+    <p style="margin:6px 0 0;color:#a7f3d0;font-size:.88rem">Защита и автоматика в норме! Этап пройден — переходите в электроцех.</p>
+  </div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+const SENSORS = [
+  {min: 80,  max: 200, target: 140, tol: 2, unit: ' атм'},
+  {min: 480, max: 600, target: 540, tol: 2, unit: ' °C'},
+  {min: -60, max: 60,  target: 0,   tol: 2, unit: ' мм'}
+];
+
+let solved = false, sndOn = true, actx = null;
+
+function sfx(type) {
+  if (!sndOn) return;
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime, o = actx.createOscillator(), g = actx.createGain();
+  o.connect(g); g.connect(actx.destination);
+  if (type === 'tick') {
+    o.type = 'sine'; o.frequency.setValueAtTime(750, t);
+    g.gain.setValueAtTime(0.06, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
+    o.start(t); o.stop(t + 0.05);
+  } else if (type === 'lock') {
+    o.type = 'triangle'; o.frequency.setValueAtTime(880, t);
+    g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.15);
+    o.start(t); o.stop(t + 0.15);
+  } else if (type === 'win') {
+    Array.of(523, 659, 784, 1046).forEach((f, i) => {
+      const o2 = actx.createOscillator(), g2 = actx.createGain();
+      o2.connect(g2); g2.connect(actx.destination);
+      o2.type = 'triangle'; o2.frequency.setValueAtTime(f, t + i*0.1);
+      g2.gain.setValueAtTime(0.2, t + i*0.1); g2.gain.exponentialRampToValueAtTime(0.01, t + i*0.1 + 0.35);
+      o2.start(t + i*0.1); o2.stop(t + i*0.1 + 0.35);
+    });
+  }
+}
+
+function toggleSnd() {
+  sndOn = !sndOn;
+  document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
+}
+
+function randomizeSensors() {
+  solved = false;
+  document.getElementById('winBox').classList.remove('on');
+  SENSORS.forEach((s, i) => {
+    const sl = document.getElementById('sl' + i);
+    const offset = (Math.random() < 0.5 ? -1 : 1) * (18 + Math.floor(Math.random() * 25));
+    sl.value = Math.max(s.min, Math.min(s.max, s.target + offset));
+    sl.disabled = false;
+  });
+  updateAll(false);
+}
+
+function nudge(idx, delta) {
+  if (solved) return;
+  const sl = document.getElementById('sl' + idx);
+  sl.value = Number(sl.value) + delta;
+  onSlide(idx);
+}
+
+function onSlide(idx) {
+  if (solved) return;
+  const s = SENSORS[idx];
+  const val = Number(document.getElementById('sl' + idx).value);
+  const wasOk = document.getElementById('card' + idx).classList.contains('ok');
+  const nowOk = Math.abs(val - s.target) <= s.tol;
+
+  if (!wasOk && nowOk) {
+    sfx('lock');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+  } else {
+    sfx('tick');
+  }
+  updateAll();
+}
+
+function drawGauge(idx, val) {
+  const s = SENSORS[idx];
+  const cv = document.getElementById('cv' + idx);
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, 120, 80);
+
+  const cx = 60, cy = 68, r = 50;
+
+  // Дуга шкалы
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = '#334155';
+  ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI, 0); ctx.stroke();
+
+  // Зелёный сектор нормы вверху
+  ctx.strokeStyle = '#10b981';
+  ctx.beginPath(); ctx.arc(cx, cy, r, -Math.PI * 0.56, -Math.PI * 0.44); ctx.stroke();
+
+  // Стрелка прибора
+  const ratio = (val - s.min) / (s.max - s.min);
+  const ang = Math.PI + ratio * Math.PI;
+  const isOk = Math.abs(val - s.target) <= s.tol;
+
+  ctx.strokeStyle = isOk ? '#10b981' : '#f59e0b';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(cx + Math.cos(ang) * (r - 6), cy + Math.sin(ang) * (r - 6));
+  ctx.stroke();
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath(); ctx.arc(cx, cy, 5, 0, Math.PI * 2); ctx.fill();
+}
+
+function updateAll() {
+  let okCount = 0;
+  SENSORS.forEach((s, i) => {
+    const val = Number(document.getElementById('sl' + i).value);
+    const isOk = Math.abs(val - s.target) <= s.tol;
+    if (isOk) okCount++;
+
+    document.getElementById('val' + i).textContent = (val > 0 && i === 2 ? '+' : '') + val + s.unit;
+    document.getElementById('val' + i).style.color = isOk ? '#10b981' : '#f59e0b';
+
+    const card = document.getElementById('card' + i);
+    const st = document.getElementById('st' + i);
+    if (isOk) {
+      card.classList.add('ok');
+      st.textContent = '✅ В норме';
+      st.style.color = '#10b981';
+    } else {
+      card.classList.remove('ok');
+      st.textContent = val < s.target ? '⬆️ Мало' : '⬇️ Много';
+      st.style.color = '#f59e0b';
+    }
+    drawGauge(i, val);
+  });
+
+  const btn = document.getElementById('doneBtn');
+  btn.disabled = okCount < 3;
+  btn.textContent = okCount === 3 ? '✅ ПОДТВЕРДИТЬ ПОКАЗАНИЯ ПРИБОРОВ' : `Настроено приборов: ${okCount} из 3`;
+}
+
+function finishKip() {
+  if (solved) return;
+  solved = true;
+  sfx('win');
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  SENSORS.forEach((_, i) => document.getElementById('sl' + i).disabled = true);
+  document.getElementById('doneBtn').disabled = true;
+  document.getElementById('winBox').classList.add('on');
+}
+
+randomizeSensors();
+</script>
+</body>
+</html>
