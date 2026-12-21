@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Переполох в цирке — Квест</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #140812;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    color: #fff;
+    overflow: hidden;
+    padding: 16px;
+  }
+
+  .poster-frame {
+    position: relative;
+    width: 100%;
+    max-width: 780px;
+    aspect-ratio: 16 / 10;
+    background: radial-gradient(circle at 50% 42%, #591632 0%, #240915 75%, #12040a 100%);
+    border: 6px solid #d4af37;
+    border-radius: 20px;
+    box-shadow: 0 20px 55px rgba(0, 0, 0, 0.85), inset 0 0 60px rgba(0, 0, 0, 0.6);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+
+  /* Лучи прожекторов */
+  .spotlight {
+    position: absolute;
+    top: -20%;
+    width: 240px;
+    height: 150%;
+    background: linear-gradient(180deg, rgba(255, 234, 167, 0.22) 0%, rgba(255, 234, 167, 0) 85%);
+    transform-origin: top center;
+    pointer-events: none;
+    z-index: 1;
+  }
+  .spot-left { left: 12%; animation: sweepLeft 5s ease-in-out infinite alternate; }
+  .spot-right { right: 12%; animation: sweepRight 5.5s ease-in-out infinite alternate; }
+
+  @keyframes sweepLeft {
+    0% { transform: rotate(-22deg); }
+    100% { transform: rotate(18deg); }
+  }
+  @keyframes sweepRight {
+    0% { transform: rotate(22deg); }
+    100% { transform: rotate(-18deg); }
+  }
+
+  /* Красный занавес по бокам */
+  .curtain-left, .curtain-right {
+    position: absolute;
+    top: 0;
+    width: 15%;
+    height: 100%;
+    background: repeating-linear-gradient(90deg, #7a0c1e 0px, #a8132b 16px, #630817 32px);
+    box-shadow: 0 0 25px rgba(0, 0, 0, 0.8);
+    z-index: 3;
+    transition: transform 1.2s cubic-bezier(0.25, 0.9, 0.3, 1);
+  }
+  .curtain-left { left: 0; border-right: 3px solid #d4af37; border-bottom-right-radius: 30px; }
+  .curtain-right { right: 0; border-left: 3px solid #d4af37; border-bottom-left-radius: 30px; }
+
+  /* Верхний ламбрекен с лампочками */
+  .top-valance {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 36px;
+    background: linear-gradient(180deg, #9e1128, #690919);
+    border-bottom: 3px solid #d4af37;
+    z-index: 4;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    padding: 0 12px;
+  }
+  .bulb {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: #ffeaa7;
+    box-shadow: 0 0 10px #ffd700;
+    animation: blinkBulb 1.2s infinite alternate;
+  }
+  .bulb:nth-child(even) { animation-delay: 0.6s; }
+
+  @keyframes blinkBulb {
+    0% { opacity: 0.35; transform: scale(0.85); }
+    100% { opacity: 1; transform: scale(1.15); }
+  }
+
+  /* Контент заставки */
+  .content {
+    position: relative;
+    z-index: 2;
+    padding: 20px 16%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .badge {
+    background: rgba(212, 175, 55, 0.18);
+    border: 1px solid #f3c64f;
+    color: #ffeaa7;
+    font-size: 13px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    padding: 5px 16px;
+    border-radius: 20px;
+    margin-bottom: 14px;
+  }
+
+  .tent-icon {
+    width: 96px;
+    height: 78px;
+    margin-bottom: 8px;
+    animation: floatTent 3s ease-in-out infinite;
+  }
+  @keyframes floatTent {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-6px); }
+  }
+
+  h1 {
+    font-size: clamp(28px, 5vw, 48px);
+    font-weight: 900;
+    text-transform: uppercase;
+    line-height: 1.08;
+    color: #ffd700;
+    text-shadow: 0 4px 0 #7a1c1c, 0 8px 20px rgba(0, 0, 0, 0.85);
+    margin-bottom: 12px;
+  }
+
+  .tagline {
+    font-size: clamp(14px, 2.2vw, 17px);
+    color: #f8e8c8;
+    max-width: 500px;
+    line-height: 1.45;
+    margin-bottom: 24px;
+  }
+
+  .btn-group {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .start-btn {
+    background: linear-gradient(180deg, #ffdf6b 0%, #d49b1a 100%);
+    border: 2px solid #fff3b0;
+    color: #2b0d16;
+    font-size: 18px;
+    font-weight: 900;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    padding: 14px 32px;
+    border-radius: 40px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(243, 198, 79, 0.5);
+    transition: transform 0.15s, box-shadow 0.15s;
+  }
+  .start-btn:hover {
+    transform: scale(1.06);
+    box-shadow: 0 8px 26px rgba(243, 198, 79, 0.75);
+  }
+  .start-btn:active { transform: scale(0.98); }
+
+  .music-btn {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid #d4af37;
+    color: #ffeaa7;
+    font-size: 15px;
+    font-weight: bold;
+    padding: 12px 18px;
+    border-radius: 40px;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .music-btn:hover { background: rgba(255, 255, 255, 0.22); }
+
+  /* Анимация открытия занавеса при старте */
+  .opened .curtain-left { transform: translateX(-100%); }
+  .opened .curtain-right { transform: translateX(100%); }
+</style>
+</head>
+<body>
+
+<div class="poster-frame" id="posterFrame">
+  <div class="top-valance" id="valance"></div>
+  <div class="spotlight spot-left"></div>
+  <div class="spotlight spot-right"></div>
+  <div class="curtain-left"></div>
+  <div class="curtain-right"></div>
+
+  <div class="content">
+    <div class="badge">Интерактивный цирковой квест</div>
+
+    <!-- Иконка циркового шатра -->
+    <svg class="tent-icon" viewBox="0 0 120 96" xmlns="http://w3.org">
+      <line x1="60" y1="6" x2="60" y2="22" stroke="#ffd700" stroke-width="3"/>
+      <polygon points="60,6 78,12 60,18" fill="#ff4757"/>
+      <polygon points="60,20 12,56 108,56" fill="#e74c3c" stroke="#ffd700" stroke-width="2"/>
+      <polygon points="60,20 36,56 84,56" fill="#fff3e0"/>
+      <polygon points="60,20 50,56 70,56" fill="#e74c3c"/>
+      <rect x="18" y="56" width="84" height="34" fill="#c0392b" stroke="#ffd700" stroke-width="2"/>
+      <rect x="38" y="56" width="44" height="34" fill="#fff3e0"/>
+      <path d="M48 90 L60 66 L72 90 Z" fill="#240915"/>
+    </svg>
+
+    <h1>Переполох<br>в цирке!</h1>
+    <p class="tagline">
+      Администратор заболел, афиша порвана, а до третьего звонка остались считанные минуты. Спасите сегодняшнее представление!
+    </p>
+
+    <div class="btn-group">
+      <button class="start-btn" onclick="startQuest()">🎪 Начать квест</button>
+      <button class="music-btn" id="musicBtn" onclick="toggleCircusMusic()">🎵 Фанфары</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // Создаём гирлянду лампочек наверху
+  const valance = document.getElementById('valance');
+  for (let i = 0; i < 18; i++) {
+    const bulb = document.createElement('div');
+    bulb.className = 'bulb';
+    valance.appendChild(bulb);
+  }
+
+  // Цирковые фанфары на Web Audio API
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let audioCtx;
+
+  function playCircusFanfare() {
+    if (!audioCtx) audioCtx = new AudioCtx();
+    const now = audioCtx.currentTime;
+    // Бодрая цирковая мелодия (вступление)
+    const melody = [
+      { f: 523.25, t: 0.00, d: 0.14 }, // До
+      { f: 659.25, t: 0.15, d: 0.14 }, // Ми
+      { f: 783.99, t: 0.30, d: 0.14 }, // Соль
+      { f: 1046.5, t: 0.45, d: 0.28 }, // До2
+      { f: 783.99, t: 0.78, d: 0.14 }, // Соль
+      { f: 1046.5, t: 0.95, d: 0.45 }  // До2 (финал)
+    ];
+
+    melody.forEach(note => {
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(note.f, now + note.t);
+
+      gain.gain.setValueAtTime(0.01, now + note.t);
+      gain.gain.linearRampToValueAtTime(0.22, now + note.t + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + note.t + note.d);
+
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now + note.t);
+      osc.stop(now + note.t + note.d + 0.02);
+    });
+  }
+
+  function toggleCircusMusic() {
+    try { playCircusFanfare(); } catch(e) {}
+  }
+
+  function startQuest() {
+    try { playCircusFanfare(); } catch(e) {}
+    const frame = document.getElementById('posterFrame');
+    frame.classList.add('opened');
+
+    // Если нужно автоматически перейти на страницу первого этапа (например, cat_poster.html),
+    // раскомментируйте строку ниже и укажите имя вашего следующего файла:
+    // setTimeout(() => { window.location.href = 'cat_poster.html'; }, 1200);
+  }
+</script>
+</body>
+</html>
