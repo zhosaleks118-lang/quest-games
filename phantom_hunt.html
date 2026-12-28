@@ -85,51 +85,47 @@ if (tg) {
   if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
 }
 
-// === НАСТРОЙКИ ЭТАПА «ФАНТОМ-ОХОТА» ===
-// === ЧТЕНИЕ НАСТРОЕК ИЗ URL (?cfg=...) ===
 const DEFAULT_CONFIG = {
-  vehicleMode: "foot",      // "foot" или "car"
-  endCondition: "all",      // "all" или "timer"
+  vehicleMode: "foot",
+  endCondition: "all",
   durationSec: 600,
   captureRadiusFoot: 35,
   captureRadiusCar: 100,
-  zone: null,               // { center: [lat, lon], radius: 500 }
-  phantoms: [
-    {
-      id: 1, name: "Фантом Альфа", icon: "👻", points: 100,
-      pointA: [53.6275, 27.9020],
-      pointB: [53.6295, 27.9065],
-      speedKmh: 5,
-      loopMode: "teleport"
-    }
-  ]
+  zone: null,
+  phantoms: []
 };
 
 let CONFIG = DEFAULT_CONFIG;
+let API_URL = "", USER_ID = 0, QUEST_ID = 0;
+
 try {
   const urlParams = new URLSearchParams(window.location.search);
   const rawCfg = urlParams.get('cfg');
   if (rawCfg) {
-    const jsonStr = decodeURIComponent(escape(atob(rawCfg)));
+    const binStr = atob(rawCfg.replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = new Uint8Array(binStr.length);
+    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+    const jsonStr = new TextDecoder().decode(bytes);
     CONFIG = { ...DEFAULT_CONFIG, ...JSON.parse(jsonStr) };
   }
+  API_URL = urlParams.get('api') || "";
+  USER_ID = parseInt(urlParams.get('uid') || "0");
+  QUEST_ID = parseInt(urlParams.get('qid') || "0");
 } catch (e) {
-  console.error("Ошибка чтения параметров игры:", e);
+  console.error("Ошибка чтения cfg:", e);
 }
-const urlParamsGlobal = new URLSearchParams(window.location.search);
-const API_URL = urlParamsGlobal.get('api') || "";
-const USER_ID = parseInt(urlParamsGlobal.get('uid') || "0");
-const QUEST_ID = parseInt(urlParamsGlobal.get('qid') || "0");
 
 const captureRadius = CONFIG.vehicleMode === "car" ? (CONFIG.captureRadiusCar || 100) : (CONFIG.captureRadiusFoot || 35);
 document.getElementById('hMode').textContent = CONFIG.vehicleMode === "car" ? "Авто" : "Пешком";
 
-// Инициализация карты
-const startCenter = (CONFIG.zone && CONFIG.zone.center) 
-  ? CONFIG.zone.center 
-  : (CONFIG.phantoms[0] ? CONFIG.phantoms[0].pointA : [53.9006, 27.5590]);
+const firstPt = (CONFIG.phantoms && CONFIG.phantoms[0])
+  ? (CONFIG.phantoms[0].points ? CONFIG.phantoms[0].points[0] : CONFIG.phantoms[0].pointA)
+  : [53.6280, 27.9040];
+
+const startCenter = (CONFIG.zone && CONFIG.zone.center) ? CONFIG.zone.center : firstPt;
 
 const map = L.map('map', {zoomControl: false}).setView(startCenter, 15);
+
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
   attribution: '© OpenStreetMap'
@@ -146,6 +142,39 @@ if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
     dashArray: '8, 6'
   }).addTo(map);
 }
+// Маркер игрока и круг радиуса поимки
+let playerPos = [...startCenter];
+let simMode = false;
+const playerMarker = L.circleMarker(startCenter, {
+  radius: 9, fillColor: '#38bdf8', color: '#ffffff', weight: 3, fillOpacity: 1
+}).addTo(map);
+const radiusCircle = L.circle(startCenter, {
+  radius: captureRadius, color: '#38bdf8', fillColor: '#38bdf8', fillOpacity: 0.15, weight: 2
+}).addTo(map);
+
+// Расчёт расстояния в метрах (формула Хаверсина)
+function getDist(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Звуковой эффект поимки
+let actx = null;
+function playCatchSound() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime;
+  Array.of(523, 659, 784, 1046).forEach((f, i) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(f, t + i*0.08);
+    g.gain.setValueAtTime(0.2, t + i*0.08); g.gain.exponentialRampToValueAtTime(0.01, t + i*0.08 + 0.25);
+    o.connect(g); g.connect(actx.destination); o.start(t + i*0.08); o.stop(t + i*0.08 + 0.25);
+  });
+}
+
 // Инициализация объектов фантомов (поддержка многоточечных маршрутов)
 let activePhantoms = CONFIG.phantoms.map(p => {
   const spd = p.speedKmh === "random"
