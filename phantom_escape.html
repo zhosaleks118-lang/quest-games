@@ -68,7 +68,7 @@ let lastMovePos = null;
 
 // Отрисовка чекпоинтов
 const cpMarkers = CFG.checkpoints.map((pt, i) => {
-  const icon = L.divIcon({ className: '', html: `<div class="cp-icon" id="cp_${i}">${i + 1}</div>`, iconSize:, iconAnchor: [13, 13] });
+  const icon = L.divIcon({ className: '', html: `<div class="cp-icon" id="cp_${i}">${i + 1}</div>`, iconSize: Array.of(26, 26), iconAnchor: Array.of(13, 13) });
   return L.marker(pt, { icon }).addTo(map).bindPopup(`Контрольная точка #${i + 1}`);
 });
 
@@ -78,7 +78,7 @@ const playerCircle = L.circle(startCenter, { radius: cpDist, color: '#38bdf8', f
 
 // Фантомы-преследователи
 const hunters = CFG.phantoms.map((pt, i) => {
-  const icon = L.divIcon({ className: '', html: `<div class="phantom-icon" id="ph_${i}">👹</div>`, iconSize:, iconAnchor: [16, 16] });
+  const icon = L.divIcon({ className: '', html: `<div class="phantom-icon" id="ph_${i}">👹</div>`, iconSize: Array.of(32, 32), iconAnchor: Array.of(16, 16) });
   const m = L.marker(pt, { icon }).addTo(map);
   return { id: i, startPt: [...pt], lat: pt[0], lon: pt[1], marker: m, cooldown: 0 };
 });
