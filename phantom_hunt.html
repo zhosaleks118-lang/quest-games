@@ -83,17 +83,14 @@ if (tg) {
 }
 
 // === НАСТРОЙКИ ЭТАПА «ФАНТОМ-ОХОТА» ===
-const CONFIG = {
-  secretCode: "PHANTOM-CLEAR-88",
-  vehicleMode: "foot",      // "foot" (пешком) или "car" (на авто)
-  endCondition: "all",      // "all" (поймать всех) или "timer" (по истечении времени)
-  durationSec: 600,         // Время игры в секундах (например, 600 = 10 минут)
-  captureRadiusFoot: 35,    // Радиус захвата пешком (в метрах)
-  captureRadiusCar: 100,    // Радиус захвата на авто (в метрах)
-
-  // Список фантомов: маршрут из точки A [lat, lon] в точку B [lat, lon]
-  // loopMode: "teleport" (дошёл до Б -> исчез -> появился в А) или "pingpong" (ходит туда-обратно)
-  // speedKmh: скорость в км/ч (или "random" для случайной)
+// === ЧТЕНИЕ НАСТРОЕК ИЗ URL (?cfg=...) ===
+const DEFAULT_CONFIG = {
+  vehicleMode: "foot",      // "foot" или "car"
+  endCondition: "all",      // "all" или "timer"
+  durationSec: 600,
+  captureRadiusFoot: 35,
+  captureRadiusCar: 100,
+  zone: null,               // { center: [lat, lon], radius: 500 }
   phantoms: [
     {
       id: 1, name: "Фантом Альфа", icon: "👻", points: 100,
@@ -101,68 +98,48 @@ const CONFIG = {
       pointB: [53.6295, 27.9065],
       speedKmh: 5,
       loopMode: "teleport"
-    },
-    {
-      id: 2, name: "Фантом Бета", icon: "👾", points: 150,
-      pointA: [53.6260, 27.9070],
-      pointB: [53.6288, 27.9015],
-      speedKmh: "random",
-      loopMode: "teleport"
-    },
-    {
-      id: 3, name: "Фантом Омега", icon: "🛸", points: 200,
-      pointA: [53.6300, 27.9030],
-      pointB: [53.6265, 27.9050],
-      speedKmh: 6,
-      loopMode: "pingpong"
     }
   ]
 };
 
-document.getElementById('codeVal').textContent = CONFIG.secretCode;
-const captureRadius = CONFIG.vehicleMode === "car" ? CONFIG.captureRadiusCar : CONFIG.captureRadiusFoot;
+let CONFIG = DEFAULT_CONFIG;
+try {
+  const urlParams = new URLSearchParams(window.location.search);
+  const rawCfg = urlParams.get('cfg');
+  if (rawCfg) {
+    const jsonStr = decodeURIComponent(escape(atob(rawCfg)));
+    CONFIG = { ...DEFAULT_CONFIG, ...JSON.parse(jsonStr) };
+  }
+} catch (e) {
+  console.error("Ошибка чтения параметров игры:", e);
+}
+
+const captureRadius = CONFIG.vehicleMode === "car" ? (CONFIG.captureRadiusCar || 100) : (CONFIG.captureRadiusFoot || 35);
 document.getElementById('hMode').textContent = CONFIG.vehicleMode === "car" ? "Авто" : "Пешком";
 
 // Инициализация карты
-const startCenter = CONFIG.phantoms[0].pointA;
-const map = L.map('map', {zoomControl: false}).setView(startCenter, 16);
+const startCenter = (CONFIG.zone && CONFIG.zone.center) 
+  ? CONFIG.zone.center 
+  : (CONFIG.phantoms[0] ? CONFIG.phantoms[0].pointA : [53.9006, 27.5590]);
+
+const map = L.map('map', {zoomControl: false}).setView(startCenter, 15);
 L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   maxZoom: 19,
   attribution: '© OpenStreetMap'
 }).addTo(map);
 
-// Маркер игрока и круг радиуса поимки
-let playerPos = null;
-let simMode = false;
-const playerMarker = L.circleMarker(startCenter, {
-  radius: 9, fillColor: '#38bdf8', color: '#ffffff', weight: 3, fillOpacity: 1
-}).addTo(map);
-const radiusCircle = L.circle(startCenter, {
-  radius: captureRadius, color: '#38bdf8', fillColor: '#38bdf8', fillOpacity: 0.15, weight: 2
-}).addTo(map);
-
-// Расчёт расстояния в метрах (формула Хаверсина)
-function getDist(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
-  const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+// Отрисовка границы игровой зоны (если задана в конструкторе)
+if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
+  L.circle(CONFIG.zone.center, {
+    radius: CONFIG.zone.radius,
+    color: '#ef4444',
+    fillColor: '#ef4444',
+    fillOpacity: 0.06,
+    weight: 3,
+    dashArray: '8, 6'
+  }).addTo(map);
 }
 
-// Звуковой эффект поимки
-let actx = null;
-function playCatchSound() {
-  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-  if (actx.state === 'suspended') actx.resume();
-  const t = actx.currentTime;
-  Array.of(523, 659, 784, 1046).forEach((f, i) => {
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = 'triangle'; o.frequency.setValueAtTime(f, t + i*0.08);
-    g.gain.setValueAtTime(0.2, t + i*0.08); g.gain.exponentialRampToValueAtTime(0.01, t + i*0.08 + 0.25);
-    o.connect(g); g.connect(actx.destination); o.start(t + i*0.08); o.stop(t + i*0.08 + 0.25);
-  });
-}
 
 // Инициализация объектов фантомов
 let activePhantoms = CONFIG.phantoms.map(p => {
@@ -248,8 +225,13 @@ function finishHunt(reasonText) {
   if (gameOver) return;
   gameOver = true;
   document.getElementById('endDesc').innerHTML = `${reasonText}<br><br>Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>Набрано баллов: <b style="color:#facc15">${score}</b>`;
+  document.getElementById('codeVal').style.display = 'none';
+  const btn = document.getElementById('copyBtn');
+  btn.textContent = '🔙 Вернуться в квест и нажать «Продолжить»';
+  btn.onclick = () => { if (tg) tg.close(); else window.close(); };
   document.getElementById('endModal').classList.add('on');
 }
+
 
 function copyCode() {
   const code = document.getElementById('codeVal').textContent;
@@ -288,6 +270,23 @@ setInterval(() => {
 
       p.curLat = p.pointA[0] + (p.pointB[0] - p.pointA[0]) * p.progress;
       p.curLon = p.pointA[1] + (p.pointB[1] - p.pointA[1]) * p.progress;
+      p.marker.setLatLng([p.curLat, p.curLon]);
+     
+     // Удержание фантома внутри игровой зоны
+      if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
+        const distFromCenter = getDist(CONFIG.zone.center[0], CONFIG.zone.center[1], p.curLat, p.curLon);
+        if (distFromCenter > CONFIG.zone.radius) {
+          if (p.loopMode === "teleport") {
+            p.progress = 0;
+            p.curLat = p.pointA[0];
+            p.curLon = p.pointA[1];
+          } else {
+            p.dir *= -1;
+            p.progress = Math.max(0, Math.min(1, p.progress + stepFraction * p.dir * 2));
+          }
+        }
+      }
+
       p.marker.setLatLng([p.curLat, p.curLon]);
     }
 
