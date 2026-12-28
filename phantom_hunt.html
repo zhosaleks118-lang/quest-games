@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Фантом-охота — Этап квеста</title>
+<script src="https://telegram.org"></script>
+<link rel="stylesheet" href="https://unpkg.com"/>
+<script src="https://unpkg.com"></script>
+<style>
+  *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+  html,body{margin:0;padding:0;height:100%;background:#070b14;color:#f1f5f9;overflow:hidden}
+  .app{display:flex;flex-direction:column;height:100vh}
+  .hud{
+    background:#101829;border-bottom:2px solid #1e2d4a;padding:8px 10px;
+    display:grid;grid-template-columns:repeat(4,1fr);gap:6px;z-index:1000
+  }
+  .stat{background:#070b14;border:1px solid #1e2d4a;border-radius:8px;padding:5px 4px;text-align:center}
+  .stat span{display:block;font-size:.64rem;color:#94a3b8}
+  .stat b{font-size:.9rem;margin-top:1px;display:block}
+  #map{flex:1;width:100%;z-index:1;background:#0b1120}
+  .bottom-bar{
+    background:#101829;border-top:2px solid #1e2d4a;padding:8px 10px;
+    display:flex;justify-content:space-between;align-items:center;gap:8px;z-index:1000
+  }
+  .btn{
+    background:#1e293b;border:1px solid #334155;color:#fff;padding:10px 12px;
+    border-radius:10px;font-size:.82rem;font-weight:700;cursor:pointer;touch-action:manipulation
+  }
+  .btn-accent{background:#0284c7;border-color:#38bdf8}
+  .phantom-icon{
+    font-size:26px;text-align:center;line-height:32px;
+    filter:drop-shadow(0 0 8px #a855f7);animation:pulse 1.5s infinite
+  }
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
+  .modal{
+    display:none;position:fixed;inset:0;background:rgba(4,7,15,.92);z-index:2000;
+    justify-content:center;align-items:center;padding:16px
+  }
+  .modal.on{display:flex}
+  .m-card{
+    background:#101829;border:2px solid #10b981;border-radius:16px;padding:18px;
+    max-width:420px;width:100%;text-align:center
+  }
+  .code{font-size:1.65rem;font-weight:800;color:#6ee7b7;letter-spacing:2px;margin:8px 0;user-select:all}
+  .b-copy{background:#10b981;border:none;color:#022c22;width:100%;padding:13px;border-radius:10px;font-size:.95rem;font-weight:800;cursor:pointer}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="hud">
+    <div class="stat"><span>Режим</span><b id="hMode" style="color:#38bdf8">Пешком</b></div>
+    <div class="stat"><span>Поймано</span><b id="hCaught" style="color:#a855f7">0 / 3</b></div>
+    <div class="stat"><span>Баллы</span><b id="hScore" style="color:#facc15">0</b></div>
+    <div class="stat"><span>Время</span><b id="hTime" style="color:#10b981">10:00</b></div>
+  </div>
+
+  <div id="map"></div>
+
+  <div class="bottom-bar">
+    <span id="gpsStatus" style="font-size:.75rem;color:#94a3b8">📡 Поиск спутников GPS...</span>
+    <div style="display:flex;gap:6px">
+      <button class="btn" onclick="centerOnPlayer()">🎯 Я</button>
+      <button class="btn btn-accent" id="simBtn" onclick="toggleSimMode()">🕹 Тест GPS</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="endModal">
+  <div class="m-card">
+    <h2 id="endTitle" style="margin:0;color:#6ee7b7;font-size:1.2rem">👻 ОХОТА ЗАВЕРШЕНА!</h2>
+    <p id="endDesc" style="margin:8px 0;color:#cbd5e1;font-size:.9rem"></p>
+    <div class="code" id="codeVal">PHANTOM-CLEAR-88</div>
+    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+  </div>
+</div>
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+// === НАСТРОЙКИ ЭТАПА «ФАНТОМ-ОХОТА» ===
+const CONFIG = {
+  secretCode: "PHANTOM-CLEAR-88",
+  vehicleMode: "foot",      // "foot" (пешком) или "car" (на авто)
+  endCondition: "all",      // "all" (поймать всех) или "timer" (по истечении времени)
+  durationSec: 600,         // Время игры в секундах (например, 600 = 10 минут)
+  captureRadiusFoot: 35,    // Радиус захвата пешком (в метрах)
+  captureRadiusCar: 100,    // Радиус захвата на авто (в метрах)
+
+  // Список фантомов: маршрут из точки A [lat, lon] в точку B [lat, lon]
+  // loopMode: "teleport" (дошёл до Б -> исчез -> появился в А) или "pingpong" (ходит туда-обратно)
+  // speedKmh: скорость в км/ч (или "random" для случайной)
+  phantoms: [
+    {
+      id: 1, name: "Фантом Альфа", icon: "👻", points: 100,
+      pointA: [53.6275, 27.9020],
+      pointB: [53.6295, 27.9065],
+      speedKmh: 5,
+      loopMode: "teleport"
+    },
+    {
+      id: 2, name: "Фантом Бета", icon: "👾", points: 150,
+      pointA: [53.6260, 27.9070],
+      pointB: [53.6288, 27.9015],
+      speedKmh: "random",
+      loopMode: "teleport"
+    },
+    {
+      id: 3, name: "Фантом Омега", icon: "🛸", points: 200,
+      pointA: [53.6300, 27.9030],
+      pointB: [53.6265, 27.9050],
+      speedKmh: 6,
+      loopMode: "pingpong"
+    }
+  ]
+};
+
+document.getElementById('codeVal').textContent = CONFIG.secretCode;
+const captureRadius = CONFIG.vehicleMode === "car" ? CONFIG.captureRadiusCar : CONFIG.captureRadiusFoot;
+document.getElementById('hMode').textContent = CONFIG.vehicleMode === "car" ? "Авто" : "Пешком";
+
+// Инициализация карты
+const startCenter = CONFIG.phantoms[0].pointA;
+const map = L.map('map', {zoomControl: false}).setView(startCenter, 16);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '© OpenStreetMap'
+}).addTo(map);
+
+// Маркер игрока и круг радиуса поимки
+let playerPos = null;
+let simMode = false;
+const playerMarker = L.circleMarker(startCenter, {
+  radius: 9, fillColor: '#38bdf8', color: '#ffffff', weight: 3, fillOpacity: 1
+}).addTo(map);
+const radiusCircle = L.circle(startCenter, {
+  radius: captureRadius, color: '#38bdf8', fillColor: '#38bdf8', fillOpacity: 0.15, weight: 2
+}).addTo(map);
+
+// Расчёт расстояния в метрах (формула Хаверсина)
+function getDist(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Звуковой эффект поимки
+let actx = null;
+function playCatchSound() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  const t = actx.currentTime;
+  Array.of(523, 659, 784, 1046).forEach((f, i) => {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'triangle'; o.frequency.setValueAtTime(f, t + i*0.08);
+    g.gain.setValueAtTime(0.2, t + i*0.08); g.gain.exponentialRampToValueAtTime(0.01, t + i*0.08 + 0.25);
+    o.connect(g); g.connect(actx.destination); o.start(t + i*0.08); o.stop(t + i*0.08 + 0.25);
+  });
+}
+
+// Инициализация объектов фантомов
+let activePhantoms = CONFIG.phantoms.map(p => {
+  const spd = p.speedKmh === "random"
+    ? (CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4)
+    : p.speedKmh;
+  const icon = L.divIcon({
+    className: '',
+    html: `<div class="phantom-icon">${p.icon}</div>`,
+    iconSize:, iconAnchor: [16, 16]
+  });
+  const marker = L.marker(p.pointA, {icon}).addTo(map);
+  marker.bindPopup(`<b>${p.name}</b><br>Награда: +${p.points} баллов`);
+  return {
+    ...p,
+    curLat: p.pointA[0],
+    curLon: p.pointA[1],
+    progress: 0,
+    dir: 1,
+    actualSpeed: spd,
+    caught: false,
+    marker
+  };
+});
+
+let score = 0, caughtCount = 0, timeLeft = CONFIG.durationSec, gameOver = false;
+
+function updateHud() {
+  document.getElementById('hCaught').textContent = `${caughtCount} / ${activePhantoms.length}`;
+  document.getElementById('hScore').textContent = score;
+  const m = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+  const s = String(timeLeft % 60).padStart(2, '0');
+  document.getElementById('hTime').textContent = `${m}:${s}`;
+}
+
+function setPlayerPosition(lat, lon, sourceLabel) {
+  playerPos = [lat, lon];
+  playerMarker.setLatLng(playerPos);
+  radiusCircle.setLatLng(playerPos);
+  document.getElementById('gpsStatus').textContent = sourceLabel;
+}
+
+// Реальный GPS телефона
+if ("geolocation" in navigator) {
+  navigator.geolocation.watchPosition(
+    pos => {
+      if (!simMode) {
+        const firstFix = !playerPos;
+        setPlayerPosition(pos.coords.latitude, pos.coords.longitude, `🛰 GPS точен (±${Math.round(pos.coords.accuracy)}м)`);
+        if (firstFix) map.setView(playerPos, 16);
+      }
+    },
+    err => {
+      if (!simMode) document.getElementById('gpsStatus').textContent = "⚠️ Включите геолокацию на телефоне";
+    },
+    {enableHighAccuracy: true, maximumAge: 2000, timeout: 10000}
+  );
+}
+
+function centerOnPlayer() {
+  if (playerPos) map.setView(playerPos, 17);
+}
+
+// Режим теста без выхода на улицу (клик по карте перемещает игрока)
+function toggleSimMode() {
+  simMode = !simMode;
+  const btn = document.getElementById('simBtn');
+  if (simMode) {
+    btn.textContent = "🛰 Реальный GPS";
+    if (!playerPos) setPlayerPosition(startCenter[0], startCenter[1], "🕹 Тест: кликайте по карте");
+    else document.getElementById('gpsStatus').textContent = "🕹 Тест: кликайте по карте";
+  } else {
+    btn.textContent = "🕹 Тест GPS";
+    document.getElementById('gpsStatus').textContent = "📡 Ожидание GPS...";
+  }
+}
+
+map.on('click', e => {
+  if (simMode) setPlayerPosition(e.latlng.lat, e.latlng.lng, "🕹 Тест: позиция задана кликом");
+});
+
+function finishHunt(reasonText) {
+  if (gameOver) return;
+  gameOver = true;
+  document.getElementById('endDesc').innerHTML = `${reasonText}<br><br>Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>Набрано баллов: <b style="color:#facc15">${score}</b>`;
+  document.getElementById('endModal').classList.add('on');
+}
+
+function copyCode() {
+  const code = document.getElementById('codeVal').textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(code);
+  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+}
+
+// Главный цикл движения фантомов и проверки захвата (шаг 0.2 сек)
+setInterval(() => {
+  if (gameOver) return;
+
+  activePhantoms.forEach(p => {
+    if (p.caught) return;
+
+    const totalDist = getDist(p.pointA[0], p.pointA[1], p.pointB[0], p.pointB[1]);
+    if (totalDist > 1) {
+      const metersPerStep = (p.actualSpeed * 1000 / 3600) * 0.2;
+      const stepFraction = metersPerStep / totalDist;
+      p.progress += stepFraction * p.dir;
+
+      if (p.progress >= 1) {
+        if (p.loopMode === "teleport") {
+          p.progress = 0; // Пропал в Б и появился в А
+          if (p.speedKmh === "random") {
+            p.actualSpeed = CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4;
+          }
+        } else {
+          p.progress = 1;
+          p.dir = -1;
+        }
+      } else if (p.progress <= 0) {
+        p.progress = 0;
+        p.dir = 1;
+      }
+
+      p.curLat = p.pointA[0] + (p.pointB[0] - p.pointA[0]) * p.progress;
+      p.curLon = p.pointA[1] + (p.pointB[1] - p.pointA[1]) * p.progress;
+      p.marker.setLatLng([p.curLat, p.curLon]);
+    }
+
+    // Проверка сближения с игроком
+    if (playerPos) {
+      const d = getDist(playerPos[0], playerPos[1], p.curLat, p.curLon);
+      if (d <= captureRadius) {
+        p.caught = true;
+        map.removeLayer(p.marker);
+        caughtCount++;
+        score += p.points;
+        playCatchSound();
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+        updateHud();
+
+        if (caughtCount >= activePhantoms.length) {
+          finishHunt("Все фантомы в секторе успешно перехвачены!");
+        }
+      }
+    }
+  });
+}, 200);
+
+// Секундный таймер игры
+setInterval(() => {
+  if (gameOver) return;
+  if (timeLeft > 0) {
+    timeLeft--;
+    updateHud();
+  }
+  if (timeLeft <= 0 && CONFIG.endCondition === "timer") {
+    finishHunt("Время охоты истекло!");
+  }
+}, 1000);
+
+updateHud();
+</script>
+</body>
+</html>
