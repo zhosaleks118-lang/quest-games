@@ -139,8 +139,6 @@ if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
     dashArray: '8, 6'
   }).addTo(map);
 }
-
-
 // Инициализация объектов фантомов (поддержка многоточечных маршрутов)
 let activePhantoms = CONFIG.phantoms.map(p => {
   const spd = p.speedKmh === "random"
@@ -157,11 +155,11 @@ let activePhantoms = CONFIG.phantoms.map(p => {
   const icon = L.divIcon({
     className: '',
     html: `<div class="phantom-icon">${p.icon || "👻"}</div>`,
-    iconSize:,
+    iconSize:[32, 32],
     iconAnchor: [16, 16]
   });
   const marker = L.marker(route[0], {icon}).addTo(map);
-  marker.bindPopup(`<b>${p.name}</b><br>Награда: +${p.points} баллов`);
+  marker.bindPopup(`<b>${p.name}</b><br>Награда: +${p.pointsReward || 100} баллов`);;
 
   return {
     ...p,
@@ -334,7 +332,7 @@ setInterval(() => {
         p.caught = true;
         map.removeLayer(p.marker);
         caughtCount++;
-        score += p.points;
+        score += (p.pointsReward || 100);
         playCatchSound();
         if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
         updateHud();
