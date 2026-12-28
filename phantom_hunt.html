@@ -141,24 +141,36 @@ if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
 }
 
 
-// Инициализация объектов фантомов
+// Инициализация объектов фантомов (поддержка многоточечных маршрутов)
 let activePhantoms = CONFIG.phantoms.map(p => {
   const spd = p.speedKmh === "random"
     ? (CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4)
-    : p.speedKmh;
+    : (parseFloat(p.speedKmh) || 5);
+
+  // Собираем массив точек маршрута (совместимо и со старыми pointA/pointB, и с новым массивом points)
+  let route = (p.points && p.points.length >= 2) ? [...p.points] : [p.pointA, p.pointB];
+  // Если режим "loop" (кольцо), замыкаем последнюю точку с первой
+  if (p.loopMode === "loop" && route.length >= 2) {
+    route.push([...route[0]]);
+  }
+
   const icon = L.divIcon({
     className: '',
-    html: `<div class="phantom-icon">${p.icon}</div>`,
-    iconSize:, iconAnchor: [16, 16]
+    html: `<div class="phantom-icon">${p.icon || "👻"}</div>`,
+    iconSize:,
+    iconAnchor: [16, 16]
   });
-  const marker = L.marker(p.pointA, {icon}).addTo(map);
+  const marker = L.marker(route[0], {icon}).addTo(map);
   marker.bindPopup(`<b>${p.name}</b><br>Награда: +${p.points} баллов`);
+
   return {
     ...p,
-    curLat: p.pointA[0],
-    curLon: p.pointA[1],
-    progress: 0,
-    dir: 1,
+    route,
+    segIdx: 0,       // Индекс текущего отрезка маршрута
+    segProgress: 0,  // Прогресс внутри текущего отрезка (0..1)
+    dir: 1,          // Направление (1 = вперёд, -1 = назад)
+    curLat: route[0][0],
+    curLon: route[0][1],
     actualSpeed: spd,
     caught: false,
     marker
@@ -182,7 +194,6 @@ function setPlayerPosition(lat, lon, sourceLabel) {
   document.getElementById('gpsStatus').textContent = sourceLabel;
 }
 
-// Реальный GPS телефона
 if ("geolocation" in navigator) {
   navigator.geolocation.watchPosition(
     pos => {
@@ -203,7 +214,6 @@ function centerOnPlayer() {
   if (playerPos) map.setView(playerPos, 17);
 }
 
-// Режим теста без выхода на улицу (клик по карте перемещает игрока)
 function toggleSimMode() {
   simMode = !simMode;
   const btn = document.getElementById('simBtn');
@@ -232,65 +242,92 @@ function finishHunt(reasonText) {
   document.getElementById('endModal').classList.add('on');
 }
 
-
-function copyCode() {
-  const code = document.getElementById('codeVal').textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(code);
-  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
-  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-}
-
-// Главный цикл движения фантомов и проверки захвата (шаг 0.2 сек)
+// Главный цикл движения фантомов по ломаным и кольцевым маршрутам
 setInterval(() => {
   if (gameOver) return;
 
   activePhantoms.forEach(p => {
-    if (p.caught) return;
+    if (p.caught || p.route.length < 2) return;
 
-    const totalDist = getDist(p.pointA[0], p.pointA[1], p.pointB[0], p.pointB[1]);
-    if (totalDist > 1) {
-      const metersPerStep = (p.actualSpeed * 1000 / 3600) * 0.2;
-      const stepFraction = metersPerStep / totalDist;
-      p.progress += stepFraction * p.dir;
+    let remainingMeters = (p.actualSpeed * 1000 / 3600) * 0.2;
+    const maxSeg = p.route.length - 2;
 
-      if (p.progress >= 1) {
-        if (p.loopMode === "teleport") {
-          p.progress = 0; // Пропал в Б и появился в А
-          if (p.speedKmh === "random") {
-            p.actualSpeed = CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4;
-          }
+    while (remainingMeters > 0) {
+      const pt1 = p.route[p.segIdx];
+      const pt2 = p.route[p.segIdx + 1];
+      const segDist = getDist(pt1[0], pt1[1], pt2[0], pt2[1]);
+
+      if (segDist < 0.5) {
+        p.segProgress = p.dir === 1 ? 1 : 0;
+      } else {
+        const distLeftOnSeg = p.dir === 1 ? segDist * (1 - p.segProgress) : segDist * p.segProgress;
+        if (remainingMeters < distLeftOnSeg) {
+          p.segProgress += (remainingMeters / segDist) * p.dir;
+          remainingMeters = 0;
+          break;
         } else {
-          p.progress = 1;
-          p.dir = -1;
+          remainingMeters -= distLeftOnSeg;
+          p.segProgress = p.dir === 1 ? 1 : 0;
         }
-      } else if (p.progress <= 0) {
-        p.progress = 0;
-        p.dir = 1;
       }
 
-      p.curLat = p.pointA[0] + (p.pointB[0] - p.pointA[0]) * p.progress;
-      p.curLon = p.pointA[1] + (p.pointB[1] - p.pointA[1]) * p.progress;
-      p.marker.setLatLng([p.curLat, p.curLon]);
-     
-     // Удержание фантома внутри игровой зоны
-      if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
-        const distFromCenter = getDist(CONFIG.zone.center[0], CONFIG.zone.center[1], p.curLat, p.curLon);
-        if (distFromCenter > CONFIG.zone.radius) {
-          if (p.loopMode === "teleport") {
-            p.progress = 0;
-            p.curLat = p.pointA[0];
-            p.curLon = p.pointA[1];
+      // Переход на следующий отрезок маршрута
+      if (p.dir === 1 && p.segProgress >= 1) {
+        if (p.segIdx < maxSeg) {
+          p.segIdx++;
+          p.segProgress = 0;
+        } else {
+          // Дошли до конца всего маршрута
+          if (p.loopMode === "loop") {
+            p.segIdx = 0;
+            p.segProgress = 0;
+          } else if (p.loopMode === "teleport") {
+            p.segIdx = 0;
+            p.segProgress = 0;
+            if (p.speedKmh === "random") {
+              p.actualSpeed = CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4;
+            }
+            break;
           } else {
-            p.dir *= -1;
-            p.progress = Math.max(0, Math.min(1, p.progress + stepFraction * p.dir * 2));
+            // pingpong (разворот обратно)
+            p.dir = -1;
+            p.segProgress = 1;
           }
         }
+      } else if (p.dir === -1 && p.segProgress <= 0) {
+        if (p.segIdx > 0) {
+          p.segIdx--;
+          p.segProgress = 1;
+        } else {
+          p.dir = 1;
+          p.segProgress = 0;
+        }
       }
-
-      p.marker.setLatLng([p.curLat, p.curLon]);
     }
 
-    // Проверка сближения с игроком
+    const curPt1 = p.route[p.segIdx];
+    const curPt2 = p.route[p.segIdx + 1];
+    p.curLat = curPt1[0] + (curPt2[0] - curPt1[0]) * p.segProgress;
+    p.curLon = curPt1[1] + (curPt2[1] - curPt1[1]) * p.segProgress;
+
+    // Проверка выхода за красную границу игровой зоны
+    if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
+      const distFromCenter = getDist(CONFIG.zone.center[0], CONFIG.zone.center[1], p.curLat, p.curLon);
+      if (distFromCenter > CONFIG.zone.radius) {
+        if (p.loopMode === "teleport" || p.loopMode === "loop") {
+          p.segIdx = 0;
+          p.segProgress = 0;
+          p.curLat = p.route[0][0];
+          p.curLon = p.route[0][1];
+        } else {
+          p.dir *= -1;
+        }
+      }
+    }
+
+    p.marker.setLatLng([p.curLat, p.curLon]);
+
+    // Проверка поимки игроком
     if (playerPos) {
       const d = getDist(playerPos[0], playerPos[1], p.curLat, p.curLon);
       if (d <= captureRadius) {
@@ -309,6 +346,7 @@ setInterval(() => {
     }
   });
 }, 200);
+
 
 // Секундный таймер игры
 setInterval(() => {
