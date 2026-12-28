@@ -113,6 +113,10 @@ try {
 } catch (e) {
   console.error("Ошибка чтения параметров игры:", e);
 }
+const urlParamsGlobal = new URLSearchParams(window.location.search);
+const API_URL = urlParamsGlobal.get('api') || "";
+const USER_ID = parseInt(urlParamsGlobal.get('uid') || "0");
+const QUEST_ID = parseInt(urlParamsGlobal.get('qid') || "0");
 
 const captureRadius = CONFIG.vehicleMode === "car" ? (CONFIG.captureRadiusCar || 100) : (CONFIG.captureRadiusFoot || 35);
 document.getElementById('hMode').textContent = CONFIG.vehicleMode === "car" ? "Авто" : "Пешком";
