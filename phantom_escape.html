@@ -1,0 +1,278 @@
+<script>
+const tg = window.Telegram && window.Telegram.WebApp;
+if (tg) {
+  tg.ready();
+  tg.expand();
+  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+}
+
+const DEFAULT_CFG = {
+  vehicleMode: "foot", // "foot" или "car"
+  lives: 3,
+  lifePenaltySec: 30,
+  phantomSpeedKmh: 6,
+  zone: { center: [53.6280, 27.9040], radius: 600 },
+  checkpoints: [
+    [53.6285, 27.9050],
+    [53.6295, 27.9030],
+    [53.6270, 27.9025]
+  ],
+  phantoms: [
+    [53.6275, 27.9060],
+    [53.6298, 27.9055]
+  ]
+};
+
+let CFG = DEFAULT_CFG;
+let API_URL = "";
+let USER_ID = 0;
+let QUEST_ID = 0;
+
+try {
+  const urlParams = new URLSearchParams(window.location.search);
+  const rawCfg = urlParams.get('cfg');
+  if (rawCfg) {
+    const jsonStr = decodeURIComponent(escape(atob(rawCfg)));
+    CFG = { ...DEFAULT_CFG, ...JSON.parse(jsonStr) };
+  }
+  API_URL = urlParams.get('api') || "";
+  USER_ID = parseInt(urlParams.get('uid') || "0");
+  QUEST_ID = parseInt(urlParams.get('qid') || "0");
+} catch (e) {
+  console.error("Ошибка параметров:", e);
+}
+
+const catchDist = CFG.vehicleMode === "car" ? 50 : 20;
+const cpDist = CFG.vehicleMode === "car" ? 60 : 25;
+const baseSpeedKmh = parseFloat(CFG.phantomSpeedKmh) || (CFG.vehicleMode === "car" ? 35 : 7);
+
+const startCenter = (CFG.zone && CFG.zone.center) ? CFG.zone.center : CFG.checkpoints[0];
+const map = L.map('map', { zoomControl: false }).setView(startCenter, 15);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OSM' }).addTo(map);
+
+if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
+  L.circle(CFG.zone.center, {
+    radius: CFG.zone.radius, color: '#ef4444', fillColor: '#ef4444', fillOpacity: 0.05, weight: 3, dashArray: '8,6'
+  }).addTo(map);
+}
+
+let lives = CFG.lives || 3;
+let currentCpIdx = 0;
+let standSec = 0;
+let phase = "chase"; // "chase" (60с) или "rest" (30с)
+let phaseTimer = 60;
+let gameOver = false;
+let simMode = false;
+let playerPos = null;
+let lastMovePos = null;
+
+// Отрисовка чекпоинтов
+const cpMarkers = CFG.checkpoints.map((pt, i) => {
+  const icon = L.divIcon({ className: '', html: `<div class="cp-icon" id="cp_${i}">${i + 1}</div>`, iconSize:, iconAnchor: [13, 13] });
+  return L.marker(pt, { icon }).addTo(map).bindPopup(`Контрольная точка #${i + 1}`);
+});
+
+// Игрок
+const playerMarker = L.circleMarker(startCenter, { radius: 9, fillColor: '#38bdf8', color: '#fff', weight: 3, fillOpacity: 1 }).addTo(map);
+const playerCircle = L.circle(startCenter, { radius: cpDist, color: '#38bdf8', fillOpacity: 0.12, weight: 2 }).addTo(map);
+
+// Фантомы-преследователи
+const hunters = CFG.phantoms.map((pt, i) => {
+  const icon = L.divIcon({ className: '', html: `<div class="phantom-icon" id="ph_${i}">👹</div>`, iconSize:, iconAnchor: [16, 16] });
+  const m = L.marker(pt, { icon }).addTo(map);
+  return { id: i, startPt: [...pt], lat: pt[0], lon: pt[1], marker: m, cooldown: 0 };
+});
+
+function getDist(lat1, lon1, lat2, lon2) {
+  const R = 6371000;
+  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+  const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function updateHud() {
+  document.getElementById('hCps').textContent = `${currentCpIdx} / ${CFG.checkpoints.length}`;
+  document.getElementById('hLives').textContent = lives > 0 ? "❤️".repeat(lives) : "💀 0";
+  document.getElementById('hStand').textContent = `${standSec}с`;
+  document.getElementById('hState').textContent = phase === "chase" ? `Охота ${phaseTimer}с` : `💤 Отдых ${phaseTimer}с`;
+}
+
+function setBanner(text, cls) {
+  const b = document.getElementById('banner');
+  b.textContent = text;
+  b.className = 'status-banner ' + (cls || '');
+}
+
+function setPlayerPosition(lat, lon, label) {
+  if (!lastMovePos) {
+    lastMovePos = [lat, lon];
+  } else {
+    const moved = getDist(lastMovePos[0], lastMovePos[1], lat, lon);
+    if (moved >= 5) {
+      lastMovePos = [lat, lon];
+      standSec = 0; // Игрок двигается — таймер неподвижности сбрасывается
+    }
+  }
+  playerPos = [lat, lon];
+  playerMarker.setLatLng(playerPos);
+  playerCircle.setLatLng(playerPos);
+  document.getElementById('gpsStatus').textContent = label;
+}
+
+if ("geolocation" in navigator) {
+  navigator.geolocation.watchPosition(
+    pos => {
+      if (!simMode) {
+        const first = !playerPos;
+        setPlayerPosition(pos.coords.latitude, pos.coords.longitude, `🛰 GPS (±${Math.round(pos.coords.accuracy)}м)`);
+        if (first) map.setView(playerPos, 16);
+      }
+    },
+    () => { if (!simMode) document.getElementById('gpsStatus').textContent = "⚠️ Включите GPS"; },
+    { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+  );
+}
+
+function centerOnPlayer() { if (playerPos) map.setView(playerPos, 17); }
+
+function toggleSimMode() {
+  simMode = !simMode;
+  document.getElementById('simBtn').textContent = simMode ? "🛰 Реальный GPS" : "🕹 Тест GPS";
+  if (simMode && !playerPos) setPlayerPosition(startCenter[0], startCenter[1], "🕹 Тест: кликайте по карте");
+}
+
+map.on('click', e => {
+  if (simMode) setPlayerPosition(e.latlng.lat, e.latlng.lng, "🕹 Тест: позиция задана кликом");
+});
+
+function loseLife(reason) {
+  lives--;
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+  updateHud();
+  if (lives <= 0) {
+    finishEscape(false, "Все 3 жизни потеряны! " + reason);
+  } else {
+    setBanner(`💥 Потеряна жизнь (${reason})! Осталось: ${lives}`, "danger");
+    // Отбрасываем фантомов на стартовые позиции и даём 6 сек неуязвимости
+    hunters.forEach(h => {
+      h.lat = h.startPt[0];
+      h.lon = h.startPt[1];
+      h.marker.setLatLng(h.startPt);
+      h.cooldown = 6;
+    });
+  }
+}
+
+function finishEscape(win, msg) {
+  if (gameOver) return;
+  gameOver = true;
+  const lostLives = Math.max(0, (CFG.lives || 3) - lives);
+  const penalty = lostLives * (CFG.lifePenaltySec || 30);
+  const bonusScore = win ? (lives * 100) : 0;
+
+  document.getElementById('endTitle').textContent = win ? "🏆 ПОБЕГ УДАЛСЯ!" : "💀 ФАНТОМЫ ДОГНАЛИ ВАС";
+  document.getElementById('endTitle').style.color = win ? "#6ee7b7" : "#f87171";
+  document.getElementById('endDesc').innerHTML = `${msg}<br><br>Пройдено точек: <b>${currentCpIdx} из ${CFG.checkpoints.length}</b><br>Осталось жизней: <b>${lives} из ${CFG.lives || 3}</b><br>Баллы: <b style="color:#facc15">+${bonusScore}</b> | Штраф в таблицу: <b style="color:#f87171">+${penalty} сек.</b>`;
+  document.getElementById('endModal').classList.add('on');
+
+  // Отправляем результат на сервер Render для записи в таблицу
+  if (API_URL && USER_ID) {
+    fetch(`${API_URL}/api/game_result`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tg_user_id: USER_ID,
+        quest_id: QUEST_ID,
+        game_type: "phantom_escape",
+        score: bonusScore,
+        penalty_sec: penalty,
+        details: `Побег: ${currentCpIdx}/${CFG.checkpoints.length} точек, жизней: ${lives}`
+      })
+    }).catch(() => {});
+  }
+}
+
+function closeGame() {
+  if (tg) tg.close(); else window.close();
+}
+
+// Секундный цикл: фазы фантомов (60с охота / 30с отдых) и таймер неподвижности игрока (60с)
+setInterval(() => {
+  if (gameOver) return;
+
+  phaseTimer--;
+  if (phaseTimer <= 0) {
+    if (phase === "chase") {
+      phase = "rest";
+      phaseTimer = 30;
+      hunters.forEach((_, i) => document.getElementById(`ph_${i}`)?.classList.add('sleeping'));
+      setBanner("💤 Фантомы устали и отдыхают 30 сек! Бегите к точке!", "rest");
+    } else {
+      phase = "chase";
+      phaseTimer = 60;
+      hunters.forEach((_, i) => document.getElementById(`ph_${i}`)?.classList.remove('sleeping'));
+      setBanner("👹 Фантомы вышли на охоту! Двигайтесь или замрите!", "");
+    }
+  }
+
+  if (playerPos) {
+    standSec++;
+    if (standSec >= 60) {
+      standSec = 0;
+      loseLife("Вы стояли на месте дольше 60 секунд!");
+    } else if (standSec >= 3 && phase === "chase") {
+      setBanner(`🥷 Вы замерли — фантомы вас не видят! Осталось скрытности: ${60 - standSec}с`, "stealth");
+    }
+  }
+
+  hunters.forEach(h => { if (h.cooldown > 0) h.cooldown--; });
+  updateHud();
+}, 1000);
+
+// Движение фантомов к игроку и проверка чекпоинтов (шаг 0.25 сек)
+setInterval(() => {
+  if (gameOver || !playerPos) return;
+
+  // Проверка достижения текущей контрольной точки
+  if (currentCpIdx < CFG.checkpoints.length) {
+    const targetCp = CFG.checkpoints[currentCpIdx];
+    if (getDist(playerPos[0], playerPos[1], targetCp[0], targetCp[1]) <= cpDist) {
+      document.getElementById(`cp_${currentCpIdx}`)?.classList.add('done');
+      currentCpIdx++;
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+      updateHud();
+      if (currentCpIdx >= CFG.checkpoints.length) {
+        finishEscape(true, "Вы успешно прошли все контрольные точки и оторвались от погони!");
+        return;
+      } else {
+        setBanner(`✅ Точка #${currentCpIdx} взята! Следующая цель: точка #${currentCpIdx + 1}`, "");
+      }
+    }
+  }
+
+  // Преследование игрока (только в фазе "chase" и если игрок не стоит на месте)
+  const isStealth = (standSec >= 3);
+  hunters.forEach(h => {
+    if (phase !== "chase" || isStealth || h.cooldown > 0) return;
+
+    const d = getDist(h.lat, h.lon, playerPos[0], playerPos[1]);
+    if (d <= catchDist) {
+      loseLife("Фантом настиг вас!");
+      return;
+    }
+
+    if (d > 1) {
+      const stepMeters = (baseSpeedKmh * 1000 / 3600) * 0.25;
+      const ratio = Math.min(1, stepMeters / d);
+      h.lat += (playerPos[0] - h.lat) * ratio;
+      h.lon += (playerPos[1] - h.lon) * ratio;
+      h.marker.setLatLng([h.lat, h.lon]);
+    }
+  });
+}, 250);
+
+updateHud();
+</script>
+</body>
+</html>
