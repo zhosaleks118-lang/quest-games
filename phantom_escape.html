@@ -119,8 +119,8 @@ window.addEventListener('DOMContentLoaded', () => {
     const icon = L.divIcon({
       className: '',
       html: `<div class="cp-icon" id="cp_${i}">${i + 1}</div>`,
-      iconSize:,
-      iconAnchor: [13, 13]
+      iconSize: new Array(26, 26),
+      iconAnchor: new Array(13, 13)
     });
     return L.marker(pt, { icon }).addTo(map).bindPopup(`Контрольная точка #${i + 1}`);
   });
@@ -138,9 +138,10 @@ window.addEventListener('DOMContentLoaded', () => {
     const icon = L.divIcon({
       className: '',
       html: `<div class="phantom-icon" id="ph_${i}">👹</div>`,
-      iconSize:,
-      iconAnchor: [16, 16]
+      iconSize: new Array(32, 32),
+      iconAnchor: new Array(16, 16)
     });
+
 
     const m = L.marker(pt, { icon }).addTo(map);
     return {
