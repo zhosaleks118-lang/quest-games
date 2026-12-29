@@ -6,14 +6,12 @@
 <title>Фантом-охота — Этап квеста</title>
 <script>
   document.write('<script src="https://telegram.' + 'org/js/telegram-web-app.js"><\/script>');
-  document.write('<link rel="stylesheet" href="https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.css" />');
-  document.write('<script src="https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.js"><\/script>');
+  document.write('<script src="https://api-maps.yandex.' + 'ru/2.1/?apikey=ВАШ_API_КЛЮЧ&lang=ru_RU"><\/script>');
 </script>
 <style>
-
   *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
   html,body{margin:0;padding:0;height:100%;background:#070b14;color:#f1f5f9;overflow:hidden}
-  .app{display:flex;flex-direction:column;height:100vh}
+  .app{display:flex;flex-direction:column;height:100dvh;height:100vh}
   .hud{
     background:#101829;border-bottom:2px solid #1e2d4a;padding:8px 10px;
     display:grid;grid-template-columns:repeat(4,1fr);gap:6px;z-index:1000
@@ -31,11 +29,6 @@
     border-radius:10px;font-size:.82rem;font-weight:700;cursor:pointer;touch-action:manipulation
   }
   .btn-accent{background:#0284c7;border-color:#38bdf8}
-  .phantom-icon{
-    font-size:26px;text-align:center;line-height:32px;
-    filter:drop-shadow(0 0 8px #a855f7);animation:pulse 1.5s infinite
-  }
-  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
   .modal{
     display:none;position:fixed;inset:0;background:rgba(4,7,15,.92);z-index:2000;
     justify-content:center;align-items:center;padding:16px
@@ -57,9 +50,7 @@
     <div class="stat"><span>Баллы</span><b id="hScore" style="color:#facc15">0</b></div>
     <div class="stat"><span>Время</span><b id="hTime" style="color:#10b981">10:00</b></div>
   </div>
-
   <div id="map"></div>
-
   <div class="bottom-bar">
     <span id="gpsStatus" style="font-size:.75rem;color:#94a3b8">📡 Поиск спутников GPS...</span>
     <div style="display:flex;gap:6px">
@@ -73,10 +64,11 @@
   <div class="m-card">
     <h2 id="endTitle" style="margin:0;color:#6ee7b7;font-size:1.2rem">👻 ОХОТА ЗАВЕРШЕНА!</h2>
     <p id="endDesc" style="margin:8px 0;color:#cbd5e1;font-size:.9rem"></p>
-    <div class="code" id="codeVal">PHANTOM-CLEAR-88</div>
-    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+    <div class="code" id="codeVal">хищник</div>
+    <button class="b-copy" id="copyBtn" onclick="copySecretPassword()">📋 Скопировать пароль</button>
   </div>
 </div>
+
 <script>
 const tg = window.Telegram && window.Telegram.WebApp;
 if (tg) {
@@ -109,8 +101,8 @@ try {
     CONFIG = { ...DEFAULT_CONFIG, ...JSON.parse(jsonStr) };
   }
   API_URL = urlParams.get('api') || "";
-  USER_ID = parseInt(urlParams.get('uid') || "0");
-  QUEST_ID = parseInt(urlParams.get('qid') || "0");
+  USER_ID = parseInt(urlParams.get('uid') || "0", 10);
+  QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
 } catch (e) {
   console.error("Ошибка чтения cfg:", e);
 }
@@ -120,39 +112,10 @@ document.getElementById('hMode').textContent = CONFIG.vehicleMode === "car" ? "�
 
 const firstPt = (CONFIG.phantoms && CONFIG.phantoms[0])
   ? (CONFIG.phantoms[0].points ? CONFIG.phantoms[0].points[0] : CONFIG.phantoms[0].pointA)
-  : [53.6280, 27.9040];
+  : new Array(53.6280, 27.9040);
 
 const startCenter = (CONFIG.zone && CONFIG.zone.center) ? CONFIG.zone.center : firstPt;
 
-const map = L.map('map', {zoomControl: false}).setView(startCenter, 15);
-
-L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-  maxZoom: 19,
-  attribution: '© OpenStreetMap'
-}).addTo(map);
-
-// Отрисовка границы игровой зоны (если задана в конструкторе)
-if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
-  L.circle(CONFIG.zone.center, {
-    radius: CONFIG.zone.radius,
-    color: '#ef4444',
-    fillColor: '#ef4444',
-    fillOpacity: 0.06,
-    weight: 3,
-    dashArray: '8, 6'
-  }).addTo(map);
-}
-// Маркер игрока и круг радиуса поимки
-let playerPos = [...startCenter];
-let simMode = false;
-const playerMarker = L.circleMarker(startCenter, {
-  radius: 9, fillColor: '#38bdf8', color: '#ffffff', weight: 3, fillOpacity: 1
-}).addTo(map);
-const radiusCircle = L.circle(startCenter, {
-  radius: captureRadius, color: '#38bdf8', fillColor: '#38bdf8', fillOpacity: 0.15, weight: 2
-}).addTo(map);
-
-// Расчёт расстояния в метрах (формула Хаверсина)
 function getDist(lat1, lon1, lat2, lon2) {
   const R = 6371000;
   const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
@@ -161,7 +124,6 @@ function getDist(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// Звуковой эффект поимки
 let actx = null;
 function playCatchSound() {
   if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
@@ -174,57 +136,105 @@ function playCatchSound() {
     o.connect(g); g.connect(actx.destination); o.start(t + i*0.08); o.stop(t + i*0.08 + 0.25);
   });
 }
-// Если в настройках этапа не добавили ни одного фантома — создаём 2 тестовых вокруг центра
+
 if (!CONFIG.phantoms || CONFIG.phantoms.length === 0) {
   const cLat = startCenter[0], cLon = startCenter[1];
   CONFIG.phantoms = [
     {
       id: 1, name: "Фантом #1", icon: "👻", pointsReward: 100, speedKmh: 6, loopMode: "loop",
-      points: [Array.of(cLat + 0.001, cLon - 0.001), Array.of(cLat + 0.001, cLon + 0.001), Array.of(cLat - 0.001, cLon + 0.001)]
+      points: [new Array(cLat + 0.001, cLon - 0.001), new Array(cLat + 0.001, cLon + 0.001), new Array(cLat - 0.001, cLon + 0.001)]
     },
     {
       id: 2, name: "Фантом #2", icon: "👾", pointsReward: 150, speedKmh: 8, loopMode: "pingpong",
-      points: [Array.of(cLat - 0.0012, cLon - 0.0012), Array.of(cLat + 0.0012, cLon + 0.0012)]
+      points: [new Array(cLat - 0.0012, cLon - 0.0012), new Array(cLat + 0.0012, cLon + 0.0012)]
     }
   ];
 }
 
-// Инициализация объектов фантомов (поддержка многоточечных маршрутов)
-let activePhantoms = CONFIG.phantoms.map(p => {
-  const spd = p.speedKmh === "random"
-    ? (CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4)
-    : (parseFloat(p.speedKmh) || 5);
+let ymap = null;
+let playerPos = [...startCenter];
+let simMode = false;
+let playerPlacemark = null;
+let radiusCircle = null;
+let activePhantoms = [];
 
-  // Собираем массив точек маршрута (совместимо и со старыми pointA/pointB, и с новым массивом points)
-  let route = (p.points && p.points.length >= 2) ? [...p.points] : [p.pointA, p.pointB];
-  // Если режим "loop" (кольцо), замыкаем последнюю точку с первой
-  if (p.loopMode === "loop" && route.length >= 2) {
-    route.push([...route[0]]);
+ymaps.ready(() => {
+  ymap = new ymaps.Map('map', {
+    center: startCenter,
+    zoom: 15,
+    controls: ['typeSelector']
+  }, {
+    suppressMapOpenBlock: true
+  });
+
+  if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
+    const zoneCircle = new ymaps.Circle([CONFIG.zone.center, CONFIG.zone.radius], {}, {
+      fillColor: '#ef444415',
+      strokeColor: '#ef4444',
+      strokeWidth: 3,
+      strokeStyle: 'dash',
+      interactivityModel: 'default#transparent'
+    });
+    ymap.geoObjects.add(zoneCircle);
   }
 
-  const icon = L.divIcon({
-    className: '',
-    html: `<div class="phantom-icon">${p.icon || "👻"}</div>`,
-    iconSize:[32, 32],
-    iconAnchor: [16, 16]
+  playerPlacemark = new ymaps.Placemark(startCenter, {}, {
+    preset: 'islands#blueCircleDotIcon',
+    interactivityModel: 'default#transparent'
   });
-  const marker = L.marker(route[0], {icon}).addTo(map);
-  marker.bindPopup(`<b>${p.name}</b><br>Награда: +${p.pointsReward || 100} баллов`);;
+  radiusCircle = new ymaps.Circle([startCenter, captureRadius], {}, {
+    fillColor: '#38bdf826',
+    strokeColor: '#38bdf8',
+    strokeWidth: 2,
+    interactivityModel: 'default#transparent'
+  });
+  ymap.geoObjects.add(playerPlacemark);
+  ymap.geoObjects.add(radiusCircle);
 
-  return {
-    ...p,
-    route,
-    segIdx: 0,       // Индекс текущего отрезка маршрута
-    segProgress: 0,  // Прогресс внутри текущего отрезка (0..1)
-    dir: 1,          // Направление (1 = вперёд, -1 = назад)
-    curLat: route[0][0],
-    curLon: route[0][1],
-    actualSpeed: spd,
-    caught: false,
-    marker
-  };
+  activePhantoms = CONFIG.phantoms.map(p => {
+    const spd = p.speedKmh === "random"
+      ? (CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4)
+      : (parseFloat(p.speedKmh) || 5);
+
+    let route = (p.points && p.points.length >= 2) ? [...p.points] : [p.pointA, p.pointB];
+    if (p.loopMode === "loop" && route.length >= 2) {
+      route.push([...route[0]]);
+    }
+
+    const phantomLayout = ymaps.templateLayoutFactory.createClass(
+      `<div style="font-size:26px;line-height:32px;width:32px;height:32px;margin:-16px 0 0 -16px;text-align:center;filter:drop-shadow(0 0 6px #a855f7)">${p.icon || "👻"}</div>`
+    );
+    const marker = new ymaps.Placemark(route[0], {
+      hintContent: `${p.name} (+${p.pointsReward || 100} баллов)`
+    }, {
+      iconLayout: phantomLayout,
+      interactivityModel: 'default#transparent'
+    });
+    ymap.geoObjects.add(marker);
+
+    return {
+      ...p,
+      route,
+      segIdx: 0,
+      segProgress: 0,
+      dir: 1,
+      curLat: route[0][0],
+      curLon: route[0][1],
+      actualSpeed: spd,
+      caught: false,
+      marker
+    };
+  });
+
+  ymap.events.add('click', e => {
+    if (simMode) {
+      const coords = e.get('coords');
+      setPlayerPosition(coords[0], coords[1], "🕹 Тест: позиция задана кликом");
+    }
+  });
+
+  updateHud();
 });
-
 let score = 0, caughtCount = 0, timeLeft = CONFIG.durationSec, gameOver = false;
 
 function updateHud() {
@@ -237,8 +247,8 @@ function updateHud() {
 
 function setPlayerPosition(lat, lon, sourceLabel) {
   playerPos = [lat, lon];
-  playerMarker.setLatLng(playerPos);
-  radiusCircle.setLatLng(playerPos);
+  if (playerPlacemark) playerPlacemark.geometry.setCoordinates(playerPos);
+  if (radiusCircle) radiusCircle.geometry.setCoordinates(playerPos);
   document.getElementById('gpsStatus').textContent = sourceLabel;
 }
 
@@ -248,7 +258,7 @@ if ("geolocation" in navigator) {
       if (!simMode) {
         const firstFix = !playerPos;
         setPlayerPosition(pos.coords.latitude, pos.coords.longitude, `🛰 GPS точен (±${Math.round(pos.coords.accuracy)}м)`);
-        if (firstFix) map.setView(playerPos, 16);
+        if (firstFix && ymap) ymap.setCenter(playerPos, 16);
       }
     },
     err => {
@@ -259,7 +269,7 @@ if ("geolocation" in navigator) {
 }
 
 function centerOnPlayer() {
-  if (playerPos) map.setView(playerPos, 17);
+  if (playerPos && ymap) ymap.setCenter(playerPos, 17);
 }
 
 function toggleSimMode() {
@@ -267,21 +277,13 @@ function toggleSimMode() {
   const btn = document.getElementById('simBtn');
   if (simMode) {
     btn.textContent = "🛰 Реальный GPS";
-    map.setView(startCenter, 15);
+    if (ymap) ymap.setCenter(startCenter, 15);
     setPlayerPosition(startCenter[0], startCenter[1], "🕹 Тест: кликайте по карте");
   } else {
     btn.textContent = "🕹 Тест GPS";
     document.getElementById('gpsStatus').textContent = "📡 Ожидание GPS...";
   }
 }
-
-function handleMapTap(e) {
-  if (simMode && e && e.latlng) {
-    setPlayerPosition(e.latlng.lat, e.latlng.lng, "🕹 Тест: позиция задана кликом");
-  }
-}
-map.on('click', handleMapTap);
-map.on('tap', handleMapTap);
 
 function copySecretPassword() {
   const pwd = "хищник";
@@ -345,9 +347,8 @@ function finishHunt(reasonText) {
   }
 }
 
-// Главный цикл движения фантомов по ломаным и кольцевым маршрутам
 setInterval(() => {
-  if (gameOver) return;
+  if (gameOver || !ymap) return;
 
   activePhantoms.forEach(p => {
     if (p.caught || p.route.length < 2) return;
@@ -424,13 +425,13 @@ setInterval(() => {
       }
     }
 
-    p.marker.setLatLng([p.curLat, p.curLon]);
+    p.marker.geometry.setCoordinates([p.curLat, p.curLon]);
 
     if (playerPos) {
       const d = getDist(playerPos[0], playerPos[1], p.curLat, p.curLon);
       if (d <= captureRadius) {
         p.caught = true;
-        map.removeLayer(p.marker);
+        ymap.geoObjects.remove(p.marker);
         caughtCount++;
         score += (p.pointsReward || 100);
         playCatchSound();
@@ -445,7 +446,6 @@ setInterval(() => {
   });
 }, 200);
 
-// Секундный таймер игры
 setInterval(() => {
   if (gameOver) return;
   if (timeLeft > 0) {
