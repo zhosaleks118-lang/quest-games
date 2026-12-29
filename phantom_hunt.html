@@ -81,7 +81,7 @@
 </div>
 
 <script>
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
   const tg = window.Telegram && window.Telegram.WebApp;
   if (tg) {
     tg.ready();
@@ -107,24 +107,42 @@ window.addEventListener('DOMContentLoaded', () => {
   let CONFIG = DEFAULT_CONFIG;
   let API_URL = "", USER_ID = 0, QUEST_ID = 0;
 
-  try {
-    const urlParams = new URLSearchParams(window.location.search);
-    const rawCfg = urlParams.get('cfg');
-    if (rawCfg) {
-      let b64 = rawCfg.trim().replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
-      while (b64.length % 4 !== 0) b64 += '=';
-      const binStr = atob(b64);
-      const bytes = new Uint8Array(binStr.length);
-      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-      const jsonStr = new TextDecoder('utf-8').decode(bytes);
-      const parsed = JSON.parse(jsonStr);
-      CONFIG = { ...DEFAULT_CONFIG, ...parsed };
+  const urlParams = new URLSearchParams(window.location.search);
+  API_URL = (urlParams.get('api') || "").replace(/\/+$/, "");
+  USER_ID = parseInt(urlParams.get('uid') || "0", 10);
+  QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
+
+  let loadedFromServer = false;
+  if (API_URL && QUEST_ID) {
+    try {
+      const resp = await fetch(`${API_URL}/api/hunt_cfg?qid=${QUEST_ID}`);
+      if (resp.ok) {
+        const serverCfg = await resp.json();
+        if (serverCfg && serverCfg.phantoms && serverCfg.phantoms.length > 0) {
+          CONFIG = { ...DEFAULT_CONFIG, ...serverCfg };
+          loadedFromServer = true;
+        }
+      }
+    } catch (e) {
+      console.warn("Не удалось загрузить с сервера:", e);
     }
-    API_URL = urlParams.get('api') || "";
-    USER_ID = parseInt(urlParams.get('uid') || "0", 10);
-    QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
-  } catch (e) {
-    alert("Ошибка cfg: " + e.message);
+  }
+
+  if (!loadedFromServer) {
+    try {
+      const rawCfg = urlParams.get('cfg');
+      if (rawCfg) {
+        let b64 = rawCfg.trim().replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4 !== 0) b64 += '=';
+        const binStr = atob(b64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const parsed = JSON.parse(new TextDecoder('utf-8').decode(bytes));
+        CONFIG = { ...DEFAULT_CONFIG, ...parsed };
+      }
+    } catch (e) {
+      console.error("Ошибка чтения cfg из URL:", e);
+    }
   }
 
    function yandexToOsmLat(lat) {
