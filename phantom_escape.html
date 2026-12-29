@@ -103,7 +103,6 @@ window.addEventListener('DOMContentLoaded', () => {
   yandexLayer.addTo(map);
   setTimeout(() => map.invalidateSize(), 250);
 
-
   if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
     L.circle(CFG.zone.center, {
       radius: CFG.zone.radius,
@@ -124,45 +123,6 @@ window.addEventListener('DOMContentLoaded', () => {
   let simMode = false;
   let playerPos = null;
   let lastMovePos = null;
-  // Отрисовка чекпоинтов
-  const cpMarkers = (CFG.checkpoints || []).map((pt, i) => {
-    const icon = L.divIcon({
-      className: '',
-      html: `<div class="cp-icon" id="cp_${i}">${i + 1}</div>`,
-      iconSize: new Array(26, 26),
-      iconAnchor: new Array(13, 13)
-    });
-    return L.marker(pt, { icon }).addTo(map).bindPopup(`Контрольная точка #${i + 1}`);
-  });
-
-  // Игрок
-  const playerMarker = L.circleMarker(startCenter, {
-    radius: 9, fillColor: '#38bdf8', color: '#fff', weight: 3, fillOpacity: 1
-  }).addTo(map);
-  const playerCircle = L.circle(startCenter, {
-    radius: cpDist, color: '#38bdf8', fillOpacity: 0.12, weight: 2
-  }).addTo(map);
-
-  // Фантомы-преследователи
-  const hunters = (CFG.phantoms || []).map((pt, i) => {
-    const icon = L.divIcon({
-      className: '',
-      html: `<div class="phantom-icon" id="ph_${i}">👹</div>`,
-      iconSize: new Array(32, 32),
-      iconAnchor: new Array(16, 16)
-    });
-
-  setTimeout(() => map.invalidateSize(), 250);
-
-  let lives = CFG.lives || 3;
-  let currentCpIdx = 0;
-  let standSec = 0;
-  let phase = "chase"; // "chase" (60с) или "rest" (30с)
-  let phaseTimer = 60;
-  let gameOver = false;
-  let simMode = false;
-  let playerPos = null;
-  let lastMovePos = null;
 
   // Отрисовка чекпоинтов
   const cpMarkers = (CFG.checkpoints || []).map((pt, i) => {
@@ -191,8 +151,6 @@ window.addEventListener('DOMContentLoaded', () => {
       iconSize: new Array(32, 32),
       iconAnchor: new Array(16, 16)
     });
-
-
     const m = L.marker(pt, { icon }).addTo(map);
     return {
       id: i,
