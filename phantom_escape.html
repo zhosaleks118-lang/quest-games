@@ -81,13 +81,28 @@ window.addEventListener('DOMContentLoaded', () => {
   }).setView(startCenter, 15);
 
   const yandexTileUrl = 'https://maps.yandex.' + 'net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=ru_RU';
-  L.tileLayer(yandexTileUrl, {
+  const yandexLayer = L.tileLayer(yandexTileUrl, {
     maxZoom: 19,
     referrerPolicy: 'no-referrer',
     attribution: '© Яндекс.Карты'
-  }).addTo(map);
+  });
 
+  let switchedToOsm = false;
+  yandexLayer.on('tileerror', () => {
+    if (switchedToOsm) return;
+    switchedToOsm = true;
+    map.removeLayer(yandexLayer);
+    map.options.crs = L.CRS.EPSG3857;
+    L.tileLayer('https://{s}.tile.openstreetmap.' + 'org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+    map.setView(startCenter, 15);
+  });
+
+  yandexLayer.addTo(map);
   setTimeout(() => map.invalidateSize(), 250);
+
 
   if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
     L.circle(CFG.zone.center, {
@@ -109,14 +124,13 @@ window.addEventListener('DOMContentLoaded', () => {
   let simMode = false;
   let playerPos = null;
   let lastMovePos = null;
-
   // Отрисовка чекпоинтов
   const cpMarkers = (CFG.checkpoints || []).map((pt, i) => {
     const icon = L.divIcon({
       className: '',
       html: `<div class="cp-icon" id="cp_${i}">${i + 1}</div>`,
-      iconSize:,
-      iconAnchor: [13, 13]
+      iconSize: new Array(26, 26),
+      iconAnchor: new Array(13, 13)
     });
     return L.marker(pt, { icon }).addTo(map).bindPopup(`Контрольная точка #${i + 1}`);
   });
@@ -134,8 +148,8 @@ window.addEventListener('DOMContentLoaded', () => {
     const icon = L.divIcon({
       className: '',
       html: `<div class="phantom-icon" id="ph_${i}">👹</div>`,
-      iconSize:,
-      iconAnchor: [16, 16]
+      iconSize: new Array(32, 32),
+      iconAnchor: new Array(16, 16)
     });
 
   setTimeout(() => map.invalidateSize(), 250);
