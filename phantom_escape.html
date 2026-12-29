@@ -4,9 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Стражник Земли: Хищник — Этап квеста</title>
-<script src="https://telegram.org"></script>
-<link rel="stylesheet" href="https://unpkg.com" />
-<script src="https://unpkg.com"></script>
+<script>
+  document.write('<script src="https://telegram.' + 'org/js/telegram-web-app.js"><\/script>');
+  document.write('<link rel="stylesheet" href="https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.css" />');
+  document.write('<script src="https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.js"><\/script>');
+</script>
 
 <script>
 window.addEventListener('DOMContentLoaded', () => {
@@ -78,18 +80,14 @@ window.addEventListener('DOMContentLoaded', () => {
     zoomControl: false
   }).setView(startCenter, 15);
 
-  L.tileLayer('https://yandex.net{x}&y={y}&z={z}&scale=1&lang=ru_RU', {
+  const yandexTileUrl = 'https://maps.yandex.' + 'net/tiles?l=map&v=21.06.18-0&x={x}&y={y}&z={z}&scale=1&lang=ru_RU';
+  L.tileLayer(yandexTileUrl, {
     maxZoom: 19,
+    referrerPolicy: 'no-referrer',
     attribution: '© Яндекс.Карты'
   }).addTo(map);
 
   setTimeout(() => map.invalidateSize(), 250);
-
-  if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
-    L.circle(CFG.zone.center, {
-      radius: CFG.zone.radius, color: '#ef4444', fillColor: '#ef4444', fillOpacity: 0.05, weight: 3, dashArray: '8,6'
-    }).addTo(map);
-  }
 
   let lives = CFG.lives || 3;
   let currentCpIdx = 0;
