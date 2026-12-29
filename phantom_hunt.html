@@ -143,9 +143,9 @@ window.addEventListener('DOMContentLoaded', () => {
     if (a < 45 && b > 45) {
       const tmp = a; a = b; b = tmp;
     }
-    a = yandexToOsmLat(a);
     return new Array(a, b);
   }
+
   if (CONFIG.zone && CONFIG.zone.center) {
     CONFIG.zone.center = fixPt(CONFIG.zone.center);
   }
