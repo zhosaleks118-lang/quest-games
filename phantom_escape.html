@@ -77,10 +77,25 @@ const playerMarker = L.circleMarker(startCenter, { radius: 9, fillColor: '#38bdf
 const playerCircle = L.circle(startCenter, { radius: cpDist, color: '#38bdf8', fillOpacity: 0.12, weight: 2 }).addTo(map);
 
 // Фантомы-преследователи
+// Фантомы-преследователи
 const hunters = CFG.phantoms.map((pt, i) => {
-  const icon = L.divIcon({ className: '', html: `<div class="phantom-icon" id="ph_${i}">👹</div>`, iconSize: Array.of(32, 32), iconAnchor: Array.of(16, 16) });
+  const icon = L.divIcon({
+    className: '',
+    html: `<div class="phantom-icon" id="ph_${i}">👹</div>`,
+    iconSize: Array.of(32, 32),
+    iconAnchor: Array.of(16, 16)
+  });
   const m = L.marker(pt, { icon }).addTo(map);
-  return { id: i, startPt: [...pt], lat: pt[0], lon: pt[1], marker: m, cooldown: 0 };
+  return {
+    id: i,
+    startPt: [...pt],
+    lat: pt[0],
+    lon: pt[1],
+    marker: m,
+    cooldown: 0,
+    wanderAngle: Math.random() * Math.PI * 2,
+    wanderTimer: 0
+  };
 });
 
 function getDist(lat1, lon1, lat2, lon2) {
