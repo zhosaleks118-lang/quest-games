@@ -75,17 +75,32 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   // Инициализация карты в проекции Яндекс.Карт (EPSG:3395)
+  // Инициализация карты в проекции Яндекс.Карт (EPSG:3395)
   const map = L.map('map', {
     crs: L.CRS.EPSG3395,
     zoomControl: false
   }).setView(startCenter, 15);
 
-  const yandexTileUrl = 'https://maps.yandex.' + 'net/tiles?l=map&v=21.06.18-0&x={x}&y={y}&z={z}&scale=1&lang=ru_RU';
-  L.tileLayer(yandexTileUrl, {
+  const yandexTileUrl = 'https://maps.yandex.' + 'net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=ru_RU';
+  const yandexLayer = L.tileLayer(yandexTileUrl, {
     maxZoom: 19,
     referrerPolicy: 'no-referrer',
     attribution: '© Яндекс.Карты'
   }).addTo(map);
+
+  // Если Яндекс заблокирует тайлы в WebView — автоматически подставим резервную карту
+  let tileErrorHandled = false;
+  yandexLayer.on('tileerror', () => {
+    if (tileErrorHandled) return;
+    tileErrorHandled = true;
+    map.removeLayer(yandexLayer);
+    map.options.crs = L.CRS.EPSG3857;
+    L.tileLayer('https://{s}.tile.openstreetmap.' + 'org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OSM'
+    }).addTo(map);
+    map.setView(startCenter, 15);
+  });
 
   setTimeout(() => map.invalidateSize(), 250);
 
@@ -126,6 +141,7 @@ window.addEventListener('DOMContentLoaded', () => {
       iconSize:,
       iconAnchor: [16, 16]
     });
+
     const m = L.marker(pt, { icon }).addTo(map);
     return {
       id: i,
