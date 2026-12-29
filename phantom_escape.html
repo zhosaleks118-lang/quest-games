@@ -267,25 +267,57 @@ setInterval(() => {
   }
 
   // Преследование игрока (только в фазе "chase" и если игрок не стоит на месте)
+  // Преследование или хаотичное блуждание при неподвижности игрока
   const isStealth = (standSec >= 3);
   hunters.forEach(h => {
-    if (phase !== "chase" || isStealth || h.cooldown > 0) return;
+    if (phase !== "chase" || h.cooldown > 0) return;
 
     const d = getDist(h.lat, h.lon, playerPos[0], playerPos[1]);
-    if (d <= catchDist) {
-      loseLife("Фантом настиг вас!");
-      return;
-    }
 
-    if (d > 1) {
-      const stepMeters = (baseSpeedKmh * 1000 / 3600) * 0.25;
-      const ratio = Math.min(1, stepMeters / d);
-      h.lat += (playerPos[0] - h.lat) * ratio;
-      h.lon += (playerPos[1] - h.lon) * ratio;
+    // Если игрок не спрятался (двигается) — прямая погоня и проверка захвата
+    if (!isStealth) {
+      if (d <= catchDist) {
+        loseLife("Хищник настиг вас!");
+        return;
+      }
+      if (d > 1) {
+        const stepMeters = (baseSpeedKmh * 1000 / 3600) * 0.25;
+        const ratio = Math.min(1, stepMeters / d);
+        h.lat += (playerPos[0] - h.lat) * ratio;
+        h.lon += (playerPos[1] - h.lon) * ratio;
+        h.marker.setLatLng([h.lat, h.lon]);
+      }
+    } else {
+      // Игрок замер — Хищник потерял след и движется в хаотичном направлении
+      h.wanderTimer -= 0.25;
+      if (h.wanderTimer <= 0) {
+        h.wanderAngle = Math.random() * Math.PI * 2;
+        h.wanderTimer = 3 + Math.random() * 4; // меняет курс каждые 3–7 секунд
+      }
+
+      const wanderMeters = (baseSpeedKmh * 0.75 * 1000 / 3600) * 0.25;
+      const dLat = (wanderMeters * Math.cos(h.wanderAngle)) / 111320;
+      const dLon = (wanderMeters * Math.sin(h.wanderAngle)) / (111320 * Math.cos(h.lat * Math.PI / 180));
+
+      const nextLat = h.lat + dLat;
+      const nextLon = h.lon + dLon;
+
+      // Если Хищник упёрся в границу зоны — разворачиваем его внутрь
+      if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
+        const distFromCenter = getDist(CFG.zone.center[0], CFG.zone.center[1], nextLat, nextLon);
+        if (distFromCenter > CFG.zone.radius) {
+          h.wanderAngle += Math.PI;
+          return;
+        }
+      }
+
+      h.lat = nextLat;
+      h.lon = nextLon;
       h.marker.setLatLng([h.lat, h.lon]);
     }
   });
 }, 250);
+
 
 updateHud();
 </script>
