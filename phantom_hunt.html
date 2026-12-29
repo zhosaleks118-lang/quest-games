@@ -256,9 +256,11 @@ window.addEventListener('DOMContentLoaded', () => {
       curLat: route[0][0],
       curLon: route[0][1],
       actualSpeed: spd,
-      caught: false,
+          caught: false,
       marker
     };
+  });
+
   let score = 0, caughtCount = 0, timeLeft = CONFIG.durationSec, gameOver = false;
 
   function updateHud() {
