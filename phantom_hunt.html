@@ -267,27 +267,82 @@ function toggleSimMode() {
   const btn = document.getElementById('simBtn');
   if (simMode) {
     btn.textContent = "🛰 Реальный GPS";
-    if (!playerPos) setPlayerPosition(startCenter[0], startCenter[1], "🕹 Тест: кликайте по карте");
-    else document.getElementById('gpsStatus').textContent = "🕹 Тест: кликайте по карте";
+    map.setView(startCenter, 15);
+    setPlayerPosition(startCenter[0], startCenter[1], "🕹 Тест: кликайте по карте");
   } else {
     btn.textContent = "🕹 Тест GPS";
     document.getElementById('gpsStatus').textContent = "📡 Ожидание GPS...";
   }
 }
 
-map.on('click', e => {
-  if (simMode) setPlayerPosition(e.latlng.lat, e.latlng.lng, "🕹 Тест: позиция задана кликом");
-});
+function handleMapTap(e) {
+  if (simMode && e && e.latlng) {
+    setPlayerPosition(e.latlng.lat, e.latlng.lng, "🕹 Тест: позиция задана кликом");
+  }
+}
+map.on('click', handleMapTap);
+map.on('tap', handleMapTap);
+
+function copySecretPassword() {
+  const pwd = "хищник";
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(pwd).catch(() => {});
+  }
+  const btn = document.getElementById('copyBtn');
+  btn.textContent = '✅ Пароль «хищник» скопирован! Вернуться в квест';
+  btn.onclick = () => { if (tg) tg.close(); else window.close(); };
+}
 
 function finishHunt(reasonText) {
   if (gameOver) return;
   gameOver = true;
-  document.getElementById('endDesc').innerHTML = `${reasonText}<br><br>Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>Набрано баллов: <b style="color:#facc15">${score}</b>`;
-  document.getElementById('codeVal').style.display = 'none';
+
+  const maxScore = activePhantoms.reduce((sum, p) => sum + (parseInt(p.pointsReward, 10) || 100), 0);
+  const percent = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+  const unlockedNext = maxScore > 0 && percent >= 80;
+
+  const codeEl = document.getElementById('codeVal');
   const btn = document.getElementById('copyBtn');
-  btn.textContent = '🔙 Вернуться в квест и нажать «Продолжить»';
-  btn.onclick = () => { if (tg) tg.close(); else window.close(); };
+
+  if (unlockedNext) {
+    document.getElementById('endTitle').textContent = '🏆 ОХОТА ЗАВЕРШЕНА!';
+    document.getElementById('endDesc').innerHTML =
+      `${reasonText}<br><br>` +
+      `Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>` +
+      `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br><br>` +
+      `🔓 Вы набрали ≥ 80%! Открыт пароль к следующей главе <b>«Стражник Земли: Хищник»</b>:`;
+    codeEl.textContent = 'хищник';
+    codeEl.style.display = 'block';
+    btn.textContent = '📋 Скопировать пароль «хищник»';
+    btn.onclick = copySecretPassword;
+  } else {
+    document.getElementById('endTitle').textContent = '👻 ОХОТА ЗАВЕРШЕНА';
+    document.getElementById('endDesc').innerHTML =
+      `${reasonText}<br><br>` +
+      `Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>` +
+      `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br><br>` +
+      `🔒 Для получения пароля к игре <b>«Стражник Земли: Хищник»</b> нужно набрать минимум <b>80%</b> баллов.`;
+    codeEl.style.display = 'none';
+    btn.textContent = '🔙 Вернуться в квест и нажать «Продолжить»';
+    btn.onclick = () => { if (tg) tg.close(); else window.close(); };
+  }
+
   document.getElementById('endModal').classList.add('on');
+
+  if (API_URL && USER_ID) {
+    fetch(`${API_URL}/api/game_result`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tg_user_id: USER_ID,
+        quest_id: QUEST_ID,
+        game_type: "phantom_hunt",
+        score: score,
+        penalty_sec: 0,
+        details: `Охота: ${caughtCount}/${activePhantoms.length}, баллов: ${score}/${maxScore} (${percent}%)`
+      })
+    }).catch(() => {});
+  }
 }
 
 // Главный цикл движения фантомов по ломаным и кольцевым маршрутам
@@ -319,13 +374,11 @@ setInterval(() => {
         }
       }
 
-      // Переход на следующий отрезок маршрута
       if (p.dir === 1 && p.segProgress >= 1) {
         if (p.segIdx < maxSeg) {
           p.segIdx++;
           p.segProgress = 0;
         } else {
-          // Дошли до конца всего маршрута
           if (p.loopMode === "loop") {
             p.segIdx = 0;
             p.segProgress = 0;
@@ -337,7 +390,6 @@ setInterval(() => {
             }
             break;
           } else {
-            // pingpong (разворот обратно)
             p.dir = -1;
             p.segProgress = 1;
           }
@@ -358,7 +410,6 @@ setInterval(() => {
     p.curLat = curPt1[0] + (curPt2[0] - curPt1[0]) * p.segProgress;
     p.curLon = curPt1[1] + (curPt2[1] - curPt1[1]) * p.segProgress;
 
-    // Проверка выхода за красную границу игровой зоны
     if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
       const distFromCenter = getDist(CONFIG.zone.center[0], CONFIG.zone.center[1], p.curLat, p.curLon);
       if (distFromCenter > CONFIG.zone.radius) {
@@ -375,7 +426,6 @@ setInterval(() => {
 
     p.marker.setLatLng([p.curLat, p.curLon]);
 
-    // Проверка поимки игроком
     if (playerPos) {
       const d = getDist(playerPos[0], playerPos[1], p.curLat, p.curLon);
       if (d <= captureRadius) {
@@ -394,7 +444,6 @@ setInterval(() => {
     }
   });
 }, 200);
-
 
 // Секундный таймер игры
 setInterval(() => {
