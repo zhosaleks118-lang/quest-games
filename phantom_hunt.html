@@ -124,14 +124,38 @@ window.addEventListener('DOMContentLoaded', () => {
     console.error("Ошибка чтения cfg:", e);
   }
 
+  function fixPt(pt) {
+    if (!Array.isArray(pt) || pt.length < 2) return null;
+    const a = parseFloat(pt[0]);
+    const b = parseFloat(pt[1]);
+    if (isNaN(a) || isNaN(b)) return null;
+    // Для Беларуси/РФ широта ~50..60, долгота ~20..40; если перепутаны местами — меняем
+    if (a < 45 && b > 45) return new Array(b, a);
+    return new Array(a, b);
+  }
+
+  if (CONFIG.zone && CONFIG.zone.center) {
+    CONFIG.zone.center = fixPt(CONFIG.zone.center);
+  }
+  if (Array.isArray(CONFIG.phantoms)) {
+    CONFIG.phantoms.forEach(p => {
+      if (p.pointA) p.pointA = fixPt(p.pointA);
+      if (p.pointB) p.pointB = fixPt(p.pointB);
+      if (Array.isArray(p.points)) p.points = p.points.map(fixPt).filter(Boolean);
+    });
+  }
+
   const captureRadius = CONFIG.vehicleMode === "car" ? (CONFIG.captureRadiusCar || 100) : (CONFIG.captureRadiusFoot || 35);
   document.getElementById('hMode').textContent = CONFIG.vehicleMode === "car" ? "Авто" : "Пешком";
 
-  const firstPt = (CONFIG.phantoms && CONFIG.phantoms[0])
-    ? (CONFIG.phantoms[0].points ? CONFIG.phantoms[0].points[0] : CONFIG.phantoms[0].pointA)
-    : new Array(53.6280, 27.9040);
+  let firstPt = null;
+  if (CONFIG.phantoms && CONFIG.phantoms[0]) {
+    firstPt = (CONFIG.phantoms[0].points && CONFIG.phantoms[0].points[0])
+      ? CONFIG.phantoms[0].points[0]
+      : CONFIG.phantoms[0].pointA;
+  }
 
-  const startCenter = (CONFIG.zone && CONFIG.zone.center) ? CONFIG.zone.center : firstPt;
+  const startCenter = (CONFIG.zone && CONFIG.zone.center) || firstPt || new Array(53.6280, 27.9040);
 
   const map = L.map('map', { zoomControl: false, tap: true }).setView(startCenter, 15);
 
