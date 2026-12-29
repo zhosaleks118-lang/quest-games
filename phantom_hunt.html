@@ -111,17 +111,26 @@ window.addEventListener('DOMContentLoaded', () => {
     const urlParams = new URLSearchParams(window.location.search);
     const rawCfg = urlParams.get('cfg');
     if (rawCfg) {
-      const binStr = atob(rawCfg.replace(/-/g, '+').replace(/_/g, '/'));
-      const bytes = new Uint8Array(binStr.length);
-      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-      const jsonStr = new TextDecoder().decode(bytes);
-      CONFIG = { ...DEFAULT_CONFIG, ...JSON.parse(jsonStr) };
+      let parsedCfg = null;
+      if (rawCfg.trim().startsWith('{')) {
+        parsedCfg = JSON.parse(rawCfg);
+      } else {
+        const b64 = rawCfg.replace(/-/g, '+').replace(/_/g, '/');
+        const binStr = atob(b64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+        const jsonStr = new TextDecoder().decode(bytes);
+        parsedCfg = JSON.parse(jsonStr);
+      }
+      if (parsedCfg) {
+        CONFIG = { ...DEFAULT_CONFIG, ...parsedCfg };
+      }
     }
     API_URL = urlParams.get('api') || "";
     USER_ID = parseInt(urlParams.get('uid') || "0", 10);
     QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
   } catch (e) {
-    console.error("Ошибка чтения cfg:", e);
+    alert("Ошибка чтения настроек этапа: " + e.message);
   }
 
   function fixPt(pt) {
