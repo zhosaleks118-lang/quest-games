@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Фантом-охота — Этап квеста</title>
+<title>Стражник Земли: Хищник — Этап квеста</title>
 <script src="https://telegram.org"></script>
 <link rel="stylesheet" href="https://unpkg.com" />
 <script src="https://unpkg.com"></script>
@@ -72,8 +72,17 @@ window.addEventListener('DOMContentLoaded', () => {
     return;
   }
 
-  const map = L.map('map', { zoomControl: false }).setView(startCenter, 15);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OSM' }).addTo(map);
+  // Инициализация карты в проекции Яндекс.Карт (EPSG:3395)
+  const map = L.map('map', {
+    crs: L.CRS.EPSG3395,
+    zoomControl: false
+  }).setView(startCenter, 15);
+
+  L.tileLayer('https://yandex.net{x}&y={y}&z={z}&scale=1&lang=ru_RU', {
+    maxZoom: 19,
+    attribution: '© Яндекс.Карты'
+  }).addTo(map);
+
   setTimeout(() => map.invalidateSize(), 250);
 
   if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
