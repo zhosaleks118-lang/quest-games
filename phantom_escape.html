@@ -25,7 +25,7 @@ window.addEventListener('DOMContentLoaded', () => {
   }
 
   const DEFAULT_CFG = {
-    vehicleMode: "foot", // "foot" или "car"
+    vehicleMode: "foot",
     lives: 3,
     lifePenaltySec: 30,
     phantomSpeedKmh: 6,
@@ -69,38 +69,20 @@ window.addEventListener('DOMContentLoaded', () => {
     : (CFG.checkpoints && CFG.checkpoints[0]) || [53.6280, 27.9040];
 
   const mapEl = document.getElementById('map');
-  if (!mapEl) {
-    console.error("Контейнер #map не найден в DOM!");
-    return;
-  }
+  if (!mapEl) return;
 
-  // Инициализация карты в проекции Яндекс.Карт (EPSG:3395)
   const map = L.map('map', {
     crs: L.CRS.EPSG3395,
     zoomControl: false
   }).setView(startCenter, 15);
 
   const yandexTileUrl = 'https://maps.yandex.' + 'net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=ru_RU';
-  const yandexLayer = L.tileLayer(yandexTileUrl, {
+  L.tileLayer(yandexTileUrl, {
     maxZoom: 19,
     referrerPolicy: 'no-referrer',
     attribution: '© Яндекс.Карты'
-  });
+  }).addTo(map);
 
-  let switchedToOsm = false;
-  yandexLayer.on('tileerror', () => {
-    if (switchedToOsm) return;
-    switchedToOsm = true;
-    map.removeLayer(yandexLayer);
-    map.options.crs = L.CRS.EPSG3857;
-    L.tileLayer('https://{s}.tile.openstreetmap.' + 'org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OpenStreetMap'
-    }).addTo(map);
-    map.setView(startCenter, 15);
-  });
-
-  yandexLayer.addTo(map);
   setTimeout(() => map.invalidateSize(), 250);
 
   if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
@@ -117,14 +99,13 @@ window.addEventListener('DOMContentLoaded', () => {
   let lives = CFG.lives || 3;
   let currentCpIdx = 0;
   let standSec = 0;
-  let phase = "chase"; // "chase" (60с) или "rest" (30с)
+  let phase = "chase";
   let phaseTimer = 60;
   let gameOver = false;
   let simMode = false;
   let playerPos = null;
   let lastMovePos = null;
 
-  // Отрисовка чекпоинтов
   const cpMarkers = (CFG.checkpoints || []).map((pt, i) => {
     const icon = L.divIcon({
       className: '',
@@ -135,7 +116,6 @@ window.addEventListener('DOMContentLoaded', () => {
     return L.marker(pt, { icon }).addTo(map).bindPopup(`Контрольная точка #${i + 1}`);
   });
 
-  // Игрок
   const playerMarker = L.circleMarker(startCenter, {
     radius: 9, fillColor: '#38bdf8', color: '#fff', weight: 3, fillOpacity: 1
   }).addTo(map);
@@ -143,7 +123,6 @@ window.addEventListener('DOMContentLoaded', () => {
     radius: cpDist, color: '#38bdf8', fillOpacity: 0.12, weight: 2
   }).addTo(map);
 
-  // Фантомы-преследователи
   const hunters = (CFG.phantoms || []).map((pt, i) => {
     const icon = L.divIcon({
       className: '',
@@ -197,7 +176,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const moved = getDist(lastMovePos[0], lastMovePos[1], lat, lon);
       if (moved >= 5) {
         lastMovePos = [lat, lon];
-        standSec = 0; // Игрок двигается — таймер неподвижности сбрасывается
+        standSec = 0;
       }
     }
     playerPos = [lat, lon];
