@@ -74,7 +74,82 @@ window.addEventListener('DOMContentLoaded', () => {
     return;
   }
 
-  // Инициализация карты в проекции Яндекс.Карт (EPSG:3395)
+ <!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Стражник Земли: Хищник — Этап квеста</title>
+<script>
+  document.write('<script src="https://telegram.' + 'org/js/telegram-web-app.js"><\/script>');
+  document.write('<link rel="stylesheet" href="https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.css" />');
+  document.write('<script src="https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.js"><\/script>');
+</script>
+
+<script>
+window.addEventListener('DOMContentLoaded', () => {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
+  }
+
+  if (typeof L === 'undefined') {
+    alert('Ошибка загрузки карты Leaflet. Проверьте подключение к интернету.');
+    return;
+  }
+
+  const DEFAULT_CFG = {
+    vehicleMode: "foot", // "foot" или "car"
+    lives: 3,
+    lifePenaltySec: 30,
+    phantomSpeedKmh: 6,
+    zone: { center: [53.6280, 27.9040], radius: 600 },
+    checkpoints: [
+      [53.6285, 27.9050],
+      [53.6295, 27.9030],
+      [53.6270, 27.9025]
+    ],
+    phantoms: [
+      [53.6275, 27.9060],
+      [53.6298, 27.9055]
+    ]
+  };
+
+  let CFG = DEFAULT_CFG;
+  let API_URL = "";
+  let USER_ID = 0;
+  let QUEST_ID = 0;
+
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    const rawCfg = urlParams.get('cfg');
+    if (rawCfg) {
+      const jsonStr = decodeURIComponent(escape(atob(rawCfg)));
+      CFG = { ...DEFAULT_CFG, ...JSON.parse(jsonStr) };
+    }
+    API_URL = urlParams.get('api') || "";
+    USER_ID = parseInt(urlParams.get('uid') || "0", 10);
+    QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
+  } catch (e) {
+    console.error("Ошибка параметров:", e);
+  }
+
+  const catchDist = CFG.vehicleMode === "car" ? 50 : 20;
+  const cpDist = CFG.vehicleMode === "car" ? 60 : 25;
+  const baseSpeedKmh = parseFloat(CFG.phantomSpeedKmh) || (CFG.vehicleMode === "car" ? 35 : 7);
+
+  const startCenter = (CFG.zone && Array.isArray(CFG.zone.center) && CFG.zone.center.length === 2)
+    ? CFG.zone.center
+    : (CFG.checkpoints && CFG.checkpoints[0]) || [53.6280, 27.9040];
+
+  const mapEl = document.getElementById('map');
+  if (!mapEl) {
+    console.error("Контейнер #map не найден в DOM!");
+    return;
+  }
+
   // Инициализация карты в проекции Яндекс.Карт (EPSG:3395)
   const map = L.map('map', {
     crs: L.CRS.EPSG3395,
@@ -82,25 +157,62 @@ window.addEventListener('DOMContentLoaded', () => {
   }).setView(startCenter, 15);
 
   const yandexTileUrl = 'https://maps.yandex.' + 'net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=ru_RU';
-  const yandexLayer = L.tileLayer(yandexTileUrl, {
+  L.tileLayer(yandexTileUrl, {
     maxZoom: 19,
     referrerPolicy: 'no-referrer',
     attribution: '© Яндекс.Карты'
   }).addTo(map);
 
-  // Если Яндекс заблокирует тайлы в WebView — автоматически подставим резервную карту
-  let tileErrorHandled = false;
-  yandexLayer.on('tileerror', () => {
-    if (tileErrorHandled) return;
-    tileErrorHandled = true;
-    map.removeLayer(yandexLayer);
-    map.options.crs = L.CRS.EPSG3857;
-    L.tileLayer('https://{s}.tile.openstreetmap.' + 'org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '© OSM'
+  setTimeout(() => map.invalidateSize(), 250);
+
+  if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
+    L.circle(CFG.zone.center, {
+      radius: CFG.zone.radius,
+      color: '#ef4444',
+      fillColor: '#ef4444',
+      fillOpacity: 0.05,
+      weight: 3,
+      dashArray: '8,6'
     }).addTo(map);
-    map.setView(startCenter, 15);
+  }
+
+  let lives = CFG.lives || 3;
+  let currentCpIdx = 0;
+  let standSec = 0;
+  let phase = "chase"; // "chase" (60с) или "rest" (30с)
+  let phaseTimer = 60;
+  let gameOver = false;
+  let simMode = false;
+  let playerPos = null;
+  let lastMovePos = null;
+
+  // Отрисовка чекпоинтов
+  const cpMarkers = (CFG.checkpoints || []).map((pt, i) => {
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="cp-icon" id="cp_${i}">${i + 1}</div>`,
+      iconSize:,
+      iconAnchor: [13, 13]
+    });
+    return L.marker(pt, { icon }).addTo(map).bindPopup(`Контрольная точка #${i + 1}`);
   });
+
+  // Игрок
+  const playerMarker = L.circleMarker(startCenter, {
+    radius: 9, fillColor: '#38bdf8', color: '#fff', weight: 3, fillOpacity: 1
+  }).addTo(map);
+  const playerCircle = L.circle(startCenter, {
+    radius: cpDist, color: '#38bdf8', fillOpacity: 0.12, weight: 2
+  }).addTo(map);
+
+  // Фантомы-преследователи
+  const hunters = (CFG.phantoms || []).map((pt, i) => {
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="phantom-icon" id="ph_${i}">👹</div>`,
+      iconSize:,
+      iconAnchor: [16, 16]
+    });
 
   setTimeout(() => map.invalidateSize(), 250);
 
