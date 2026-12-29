@@ -71,17 +71,25 @@ window.addEventListener('DOMContentLoaded', () => {
   const mapEl = document.getElementById('map');
   if (!mapEl) return;
 
+  // Инициализация карты в стандартной проекции (работает стабильно в Telegram WebView)
   const map = L.map('map', {
-    crs: L.CRS.EPSG3395,
-    zoomControl: false
+    zoomControl: false,
+    tap: true
   }).setView(startCenter, 15);
 
-  const yandexTileUrl = 'https://maps.yandex.' + 'net/tiles?l=map&x={x}&y={y}&z={z}&scale=1&lang=ru_RU';
-  L.tileLayer(yandexTileUrl, {
+  // Основной слой карты (подробная схема с домами, дорогами и тропинками)
+  const mainTiles = L.tileLayer('https://{s}.tile.openstreetmap.' + 'org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    referrerPolicy: 'no-referrer',
-    attribution: '© Яндекс.Карты'
+    attribution: '© OpenStreetMap'
   }).addTo(map);
+
+  // Запасной слой на случай медленного ответа основного сервера
+  mainTiles.on('tileerror', () => {
+    L.tileLayer('https://{s}.basemaps.cartocdn.' + 'com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      attribution: '© CartoDB'
+    }).addTo(map);
+  });
 
   setTimeout(() => map.invalidateSize(), 250);
 
@@ -92,7 +100,8 @@ window.addEventListener('DOMContentLoaded', () => {
       fillColor: '#ef4444',
       fillOpacity: 0.05,
       weight: 3,
-      dashArray: '8,6'
+      dashArray: '8,6',
+      interactive: false
     }).addTo(map);
   }
 
@@ -113,14 +122,14 @@ window.addEventListener('DOMContentLoaded', () => {
       iconSize: new Array(26, 26),
       iconAnchor: new Array(13, 13)
     });
-    return L.marker(pt, { icon }).addTo(map).bindPopup(`Контрольная точка #${i + 1}`);
+    return L.marker(pt, { icon, interactive: false }).addTo(map);
   });
 
   const playerMarker = L.circleMarker(startCenter, {
-    radius: 9, fillColor: '#38bdf8', color: '#fff', weight: 3, fillOpacity: 1
+    radius: 9, fillColor: '#38bdf8', color: '#fff', weight: 3, fillOpacity: 1, interactive: false
   }).addTo(map);
   const playerCircle = L.circle(startCenter, {
-    radius: cpDist, color: '#38bdf8', fillOpacity: 0.12, weight: 2
+    radius: cpDist, color: '#38bdf8', fillOpacity: 0.12, weight: 2, interactive: false
   }).addTo(map);
 
   const hunters = (CFG.phantoms || []).map((pt, i) => {
@@ -130,7 +139,7 @@ window.addEventListener('DOMContentLoaded', () => {
       iconSize: new Array(32, 32),
       iconAnchor: new Array(16, 16)
     });
-    const m = L.marker(pt, { icon }).addTo(map);
+    const m = L.marker(pt, { icon, interactive: false }).addTo(map);
     return {
       id: i,
       startPt: [...pt],
@@ -142,6 +151,7 @@ window.addEventListener('DOMContentLoaded', () => {
       wanderTimer: 0
     };
   });
+
 
   function getDist(lat1, lon1, lat2, lon2) {
     const R = 6371000;
@@ -219,9 +229,13 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  map.on('click', e => {
-    if (simMode) setPlayerPosition(e.latlng.lat, e.latlng.lng, "🕹 Тест: позиция задана кликом");
-  });
+  function handleMapTap(e) {
+    if (simMode && e && e.latlng) {
+      setPlayerPosition(e.latlng.lat, e.latlng.lng, "🕹 Тест: позиция задана кликом");
+    }
+  }
+  map.on('click', handleMapTap);
+  map.on('tap', handleMapTap);
 
   function loseLife(reason) {
     lives--;
