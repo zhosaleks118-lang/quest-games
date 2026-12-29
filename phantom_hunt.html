@@ -6,7 +6,8 @@
 <title>Фантом-охота — Этап квеста</title>
 <script>
   document.write('<script src="https://telegram.' + 'org/js/telegram-web-app.js"><\/script>');
-  document.write('<script src="https://api-maps.yandex.' + 'ru/2.1/?apikey=ВАШ_API_КЛЮЧ&lang=ru_RU"><\/script>');
+  document.write('<link rel="stylesheet" href="https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.css" />');
+  document.write('<script src="https://unpkg.' + 'com/leaflet@1.9.4/dist/leaflet.js"><\/script>');
 </script>
 <style>
   *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
@@ -29,6 +30,11 @@
     border-radius:10px;font-size:.82rem;font-weight:700;cursor:pointer;touch-action:manipulation
   }
   .btn-accent{background:#0284c7;border-color:#38bdf8}
+  .phantom-icon{
+    font-size:26px;text-align:center;line-height:32px;
+    filter:drop-shadow(0 0 8px #a855f7);animation:pulse 1.5s infinite
+  }
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.18)}}
   .modal{
     display:none;position:fixed;inset:0;background:rgba(4,7,15,.92);z-index:2000;
     justify-content:center;align-items:center;padding:16px
@@ -50,7 +56,9 @@
     <div class="stat"><span>Баллы</span><b id="hScore" style="color:#facc15">0</b></div>
     <div class="stat"><span>Время</span><b id="hTime" style="color:#10b981">10:00</b></div>
   </div>
+
   <div id="map"></div>
+
   <div class="bottom-bar">
     <span id="gpsStatus" style="font-size:.75rem;color:#94a3b8">📡 Поиск спутников GPS...</span>
     <div style="display:flex;gap:6px">
@@ -70,128 +78,131 @@
 </div>
 
 <script>
-const tg = window.Telegram && window.Telegram.WebApp;
-if (tg) {
-  tg.ready();
-  tg.expand();
-  if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
-}
-
-const DEFAULT_CONFIG = {
-  vehicleMode: "foot",
-  endCondition: "all",
-  durationSec: 600,
-  captureRadiusFoot: 35,
-  captureRadiusCar: 100,
-  zone: null,
-  phantoms: []
-};
-
-let CONFIG = DEFAULT_CONFIG;
-let API_URL = "", USER_ID = 0, QUEST_ID = 0;
-
-try {
-  const urlParams = new URLSearchParams(window.location.search);
-  const rawCfg = urlParams.get('cfg');
-  if (rawCfg) {
-    const binStr = atob(rawCfg.replace(/-/g, '+').replace(/_/g, '/'));
-    const bytes = new Uint8Array(binStr.length);
-    for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-    const jsonStr = new TextDecoder().decode(bytes);
-    CONFIG = { ...DEFAULT_CONFIG, ...JSON.parse(jsonStr) };
+window.addEventListener('DOMContentLoaded', () => {
+  const tg = window.Telegram && window.Telegram.WebApp;
+  if (tg) {
+    tg.ready();
+    tg.expand();
+    if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
   }
-  API_URL = urlParams.get('api') || "";
-  USER_ID = parseInt(urlParams.get('uid') || "0", 10);
-  QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
-} catch (e) {
-  console.error("Ошибка чтения cfg:", e);
-}
 
-const captureRadius = CONFIG.vehicleMode === "car" ? (CONFIG.captureRadiusCar || 100) : (CONFIG.captureRadiusFoot || 35);
-document.getElementById('hMode').textContent = CONFIG.vehicleMode === "car" ? "Авто" : "Пешком";
+  if (typeof L === 'undefined') {
+    alert('Ошибка загрузки карты. Проверьте подключение к интернету.');
+    return;
+  }
 
-const firstPt = (CONFIG.phantoms && CONFIG.phantoms[0])
-  ? (CONFIG.phantoms[0].points ? CONFIG.phantoms[0].points[0] : CONFIG.phantoms[0].pointA)
-  : new Array(53.6280, 27.9040);
+  const DEFAULT_CONFIG = {
+    vehicleMode: "foot",
+    endCondition: "all",
+    durationSec: 600,
+    captureRadiusFoot: 35,
+    captureRadiusCar: 100,
+    zone: null,
+    phantoms: []
+  };
 
-const startCenter = (CONFIG.zone && CONFIG.zone.center) ? CONFIG.zone.center : firstPt;
+  let CONFIG = DEFAULT_CONFIG;
+  let API_URL = "", USER_ID = 0, QUEST_ID = 0;
 
-function getDist(lat1, lon1, lat2, lon2) {
-  const R = 6371000;
-  const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
-  const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
-  const a = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
-
-let actx = null;
-function playCatchSound() {
-  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
-  if (actx.state === 'suspended') actx.resume();
-  const t = actx.currentTime;
-  Array.of(523, 659, 784, 1046).forEach((f, i) => {
-    const o = actx.createOscillator(), g = actx.createGain();
-    o.type = 'triangle'; o.frequency.setValueAtTime(f, t + i*0.08);
-    g.gain.setValueAtTime(0.2, t + i*0.08); g.gain.exponentialRampToValueAtTime(0.01, t + i*0.08 + 0.25);
-    o.connect(g); g.connect(actx.destination); o.start(t + i*0.08); o.stop(t + i*0.08 + 0.25);
-  });
-}
-
-if (!CONFIG.phantoms || CONFIG.phantoms.length === 0) {
-  const cLat = startCenter[0], cLon = startCenter[1];
-  CONFIG.phantoms = [
-    {
-      id: 1, name: "Фантом #1", icon: "👻", pointsReward: 100, speedKmh: 6, loopMode: "loop",
-      points: [new Array(cLat + 0.001, cLon - 0.001), new Array(cLat + 0.001, cLon + 0.001), new Array(cLat - 0.001, cLon + 0.001)]
-    },
-    {
-      id: 2, name: "Фантом #2", icon: "👾", pointsReward: 150, speedKmh: 8, loopMode: "pingpong",
-      points: [new Array(cLat - 0.0012, cLon - 0.0012), new Array(cLat + 0.0012, cLon + 0.0012)]
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    const rawCfg = urlParams.get('cfg');
+    if (rawCfg) {
+      const binStr = atob(rawCfg.replace(/-/g, '+').replace(/_/g, '/'));
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      const jsonStr = new TextDecoder().decode(bytes);
+      CONFIG = { ...DEFAULT_CONFIG, ...JSON.parse(jsonStr) };
     }
-  ];
-}
+    API_URL = urlParams.get('api') || "";
+    USER_ID = parseInt(urlParams.get('uid') || "0", 10);
+    QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
+  } catch (e) {
+    console.error("Ошибка чтения cfg:", e);
+  }
 
-let ymap = null;
-let playerPos = [...startCenter];
-let simMode = false;
-let playerPlacemark = null;
-let radiusCircle = null;
-let activePhantoms = [];
+  const captureRadius = CONFIG.vehicleMode === "car" ? (CONFIG.captureRadiusCar || 100) : (CONFIG.captureRadiusFoot || 35);
+  document.getElementById('hMode').textContent = CONFIG.vehicleMode === "car" ? "Авто" : "Пешком";
 
-ymaps.ready(() => {
-  ymap = new ymaps.Map('map', {
-    center: startCenter,
-    zoom: 15,
-    controls: ['typeSelector']
-  }, {
-    suppressMapOpenBlock: true
+  const firstPt = (CONFIG.phantoms && CONFIG.phantoms[0])
+    ? (CONFIG.phantoms[0].points ? CONFIG.phantoms[0].points[0] : CONFIG.phantoms[0].pointA)
+    : new Array(53.6280, 27.9040);
+
+  const startCenter = (CONFIG.zone && CONFIG.zone.center) ? CONFIG.zone.center : firstPt;
+
+  const map = L.map('map', { zoomControl: false, tap: true }).setView(startCenter, 15);
+
+  const mainTiles = L.tileLayer('https://{s}.tile.openstreetmap.' + 'org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '© OpenStreetMap'
+  }).addTo(map);
+
+  mainTiles.on('tileerror', () => {
+    L.tileLayer('https://{s}.basemaps.cartocdn.' + 'com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+      maxZoom: 19,
+      attribution: '© CartoDB'
+    }).addTo(map);
   });
+
+  setTimeout(() => map.invalidateSize(), 250);
 
   if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
-    const zoneCircle = new ymaps.Circle([CONFIG.zone.center, CONFIG.zone.radius], {}, {
-      fillColor: '#ef444415',
-      strokeColor: '#ef4444',
-      strokeWidth: 3,
-      strokeStyle: 'dash',
-      interactivityModel: 'default#transparent'
-    });
-    ymap.geoObjects.add(zoneCircle);
+    L.circle(CONFIG.zone.center, {
+      radius: CONFIG.zone.radius,
+      color: '#ef4444',
+      fillColor: '#ef4444',
+      fillOpacity: 0.06,
+      weight: 3,
+      dashArray: '8, 6',
+      interactive: false
+    }).addTo(map);
   }
 
-  playerPlacemark = new ymaps.Placemark(startCenter, {}, {
-    preset: 'islands#blueCircleDotIcon',
-    interactivityModel: 'default#transparent'
-  });
-  radiusCircle = new ymaps.Circle([startCenter, captureRadius], {}, {
-    fillColor: '#38bdf826',
-    strokeColor: '#38bdf8',
-    strokeWidth: 2,
-    interactivityModel: 'default#transparent'
-  });
-  ymap.geoObjects.add(playerPlacemark);
-  ymap.geoObjects.add(radiusCircle);
+  let playerPos = null;
+  let simMode = false;
+  const playerMarker = L.circleMarker(startCenter, {
+    radius: 9, fillColor: '#38bdf8', color: '#ffffff', weight: 3, fillOpacity: 1, interactive: false
+  }).addTo(map);
+  const radiusCircle = L.circle(startCenter, {
+    radius: captureRadius, color: '#38bdf8', fillColor: '#38bdf8', fillOpacity: 0.15, weight: 2, interactive: false
+  }).addTo(map);
 
-  activePhantoms = CONFIG.phantoms.map(p => {
+  function getDist(lat1, lon1, lat2, lon2) {
+    const R = 6371000;
+    const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+    const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+    const a = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+    return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  let actx = null;
+  function playCatchSound() {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const t = actx.currentTime;
+    Array.of(523, 659, 784, 1046).forEach((f, i) => {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'triangle'; o.frequency.setValueAtTime(f, t + i*0.08);
+      g.gain.setValueAtTime(0.2, t + i*0.08); g.gain.exponentialRampToValueAtTime(0.01, t + i*0.08 + 0.25);
+      o.connect(g); g.connect(actx.destination); o.start(t + i*0.08); o.stop(t + i*0.08 + 0.25);
+    });
+  }
+
+  if (!CONFIG.phantoms || CONFIG.phantoms.length === 0) {
+    const cLat = startCenter[0], cLon = startCenter[1];
+    CONFIG.phantoms = [
+      {
+        id: 1, name: "Фантом #1", icon: "👻", pointsReward: 100, speedKmh: 6, loopMode: "loop",
+        points: [new Array(cLat + 0.001, cLon - 0.001), new Array(cLat + 0.001, cLon + 0.001), new Array(cLat - 0.001, cLon + 0.001)]
+      },
+      {
+        id: 2, name: "Фантом #2", icon: "👾", pointsReward: 150, speedKmh: 8, loopMode: "pingpong",
+        points: [new Array(cLat - 0.0012, cLon - 0.0012), new Array(cLat + 0.0012, cLon + 0.0012)]
+      }
+    ];
+  }
+
+  let activePhantoms = CONFIG.phantoms.map(p => {
     const spd = p.speedKmh === "random"
       ? (CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4)
       : (parseFloat(p.speedKmh) || 5);
@@ -201,16 +212,13 @@ ymaps.ready(() => {
       route.push([...route[0]]);
     }
 
-    const phantomLayout = ymaps.templateLayoutFactory.createClass(
-      `<div style="font-size:26px;line-height:32px;width:32px;height:32px;margin:-16px 0 0 -16px;text-align:center;filter:drop-shadow(0 0 6px #a855f7)">${p.icon || "👻"}</div>`
-    );
-    const marker = new ymaps.Placemark(route[0], {
-      hintContent: `${p.name} (+${p.pointsReward || 100} баллов)`
-    }, {
-      iconLayout: phantomLayout,
-      interactivityModel: 'default#transparent'
+    const icon = L.divIcon({
+      className: '',
+      html: `<div class="phantom-icon">${p.icon || "👻"}</div>`,
+      iconSize: new Array(32, 32),
+      iconAnchor: new Array(16, 16)
     });
-    ymap.geoObjects.add(marker);
+    const marker = L.marker(route[0], { icon, interactive: false }).addTo(map);
 
     return {
       ...p,
@@ -225,239 +233,238 @@ ymaps.ready(() => {
       marker
     };
   });
+  let score = 0, caughtCount = 0, timeLeft = CONFIG.durationSec, gameOver = false;
 
-  ymap.events.add('click', e => {
+  function updateHud() {
+    document.getElementById('hCaught').textContent = `${caughtCount} / ${activePhantoms.length}`;
+    document.getElementById('hScore').textContent = score;
+    const m = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+    const s = String(timeLeft % 60).padStart(2, '0');
+    document.getElementById('hTime').textContent = `${m}:${s}`;
+  }
+
+  function setPlayerPosition(lat, lon, sourceLabel) {
+    playerPos = [lat, lon];
+    playerMarker.setLatLng(playerPos);
+    radiusCircle.setLatLng(playerPos);
+    document.getElementById('gpsStatus').textContent = sourceLabel;
+  }
+
+  if ("geolocation" in navigator) {
+    navigator.geolocation.watchPosition(
+      pos => {
+        if (!simMode) {
+          const firstFix = !playerPos;
+          setPlayerPosition(pos.coords.latitude, pos.coords.longitude, `🛰 GPS точен (±${Math.round(pos.coords.accuracy)}м)`);
+          if (firstFix) map.setView(playerPos, 16);
+        }
+      },
+      err => {
+        if (!simMode) document.getElementById('gpsStatus').textContent = "⚠️ Включите геолокацию на телефоне";
+      },
+      { enableHighAccuracy: true, maximumAge: 2000, timeout: 10000 }
+    );
+  }
+
+  window.centerOnPlayer = function() {
+    if (playerPos) map.setView(playerPos, 17);
+  };
+
+  window.toggleSimMode = function() {
+    simMode = !simMode;
+    const btn = document.getElementById('simBtn');
     if (simMode) {
-      const coords = e.get('coords');
-      setPlayerPosition(coords[0], coords[1], "🕹 Тест: позиция задана кликом");
+      btn.textContent = "🛰 Реальный GPS";
+      map.setView(startCenter, 15);
+      setPlayerPosition(startCenter[0], startCenter[1], "🕹 Тест: кликайте по карте");
+    } else {
+      btn.textContent = "🕹 Тест GPS";
+      document.getElementById('gpsStatus').textContent = "📡 Ожидание GPS...";
     }
-  });
+  };
+
+  function handleMapTap(e) {
+    if (simMode && e && e.latlng) {
+      setPlayerPosition(e.latlng.lat, e.latlng.lng, "🕹 Тест: позиция задана кликом");
+    }
+  }
+  map.on('click', handleMapTap);
+  map.on('tap', handleMapTap);
+
+  window.copySecretPassword = function() {
+    const pwd = "хищник";
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(pwd).catch(() => {});
+    }
+    const btn = document.getElementById('copyBtn');
+    btn.textContent = '✅ Пароль «хищник» скопирован! Вернуться в квест';
+    btn.onclick = () => { if (tg) tg.close(); else window.close(); };
+  };
+
+  function finishHunt(reasonText) {
+    if (gameOver) return;
+    gameOver = true;
+
+    const maxScore = activePhantoms.reduce((sum, p) => sum + (parseInt(p.pointsReward, 10) || 100), 0);
+    const percent = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+    const unlockedNext = maxScore > 0 && percent >= 80;
+
+    const codeEl = document.getElementById('codeVal');
+    const btn = document.getElementById('copyBtn');
+
+    if (unlockedNext) {
+      document.getElementById('endTitle').textContent = '🏆 ОХОТА ЗАВЕРШЕНА!';
+      document.getElementById('endDesc').innerHTML =
+        `${reasonText}<br><br>` +
+        `Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>` +
+        `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br><br>` +
+        `🔓 Вы набрали ≥ 80%! Открыт пароль к следующей главе <b>«Стражник Земли: Хищник»</b>:`;
+      codeEl.textContent = 'хищник';
+      codeEl.style.display = 'block';
+      btn.textContent = '📋 Скопировать пароль «хищник»';
+      btn.onclick = window.copySecretPassword;
+    } else {
+      document.getElementById('endTitle').textContent = '👻 ОХОТА ЗАВЕРШЕНА';
+      document.getElementById('endDesc').innerHTML =
+        `${reasonText}<br><br>` +
+        `Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>` +
+        `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br><br>` +
+        `🔒 Для получения пароля к игре <b>«Стражник Земли: Хищник»</b> нужно набрать минимум <b>80%</b> баллов.`;
+      codeEl.style.display = 'none';
+      btn.textContent = '🔙 Вернуться в квест и нажать «Продолжить»';
+      btn.onclick = () => { if (tg) tg.close(); else window.close(); };
+    }
+
+    document.getElementById('endModal').classList.add('on');
+
+    if (API_URL && USER_ID) {
+      fetch(`${API_URL}/api/game_result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tg_user_id: USER_ID,
+          quest_id: QUEST_ID,
+          game_type: "phantom_hunt",
+          score: score,
+          penalty_sec: 0,
+          details: `Охота: ${caughtCount}/${activePhantoms.length}, баллов: ${score}/${maxScore} (${percent}%)`
+        })
+      }).catch(() => {});
+    }
+  }
+
+  setInterval(() => {
+    if (gameOver) return;
+
+    activePhantoms.forEach(p => {
+      if (p.caught || p.route.length < 2) return;
+
+      let remainingMeters = (p.actualSpeed * 1000 / 3600) * 0.2;
+      const maxSeg = p.route.length - 2;
+
+      while (remainingMeters > 0) {
+        const pt1 = p.route[p.segIdx];
+        const pt2 = p.route[p.segIdx + 1];
+        const segDist = getDist(pt1[0], pt1[1], pt2[0], pt2[1]);
+
+        if (segDist < 0.5) {
+          p.segProgress = p.dir === 1 ? 1 : 0;
+        } else {
+          const distLeftOnSeg = p.dir === 1 ? segDist * (1 - p.segProgress) : segDist * p.segProgress;
+          if (remainingMeters < distLeftOnSeg) {
+            p.segProgress += (remainingMeters / segDist) * p.dir;
+            remainingMeters = 0;
+            break;
+          } else {
+            remainingMeters -= distLeftOnSeg;
+            p.segProgress = p.dir === 1 ? 1 : 0;
+          }
+        }
+
+        if (p.dir === 1 && p.segProgress >= 1) {
+          if (p.segIdx < maxSeg) {
+            p.segIdx++;
+            p.segProgress = 0;
+          } else {
+            if (p.loopMode === "loop") {
+              p.segIdx = 0;
+              p.segProgress = 0;
+            } else if (p.loopMode === "teleport") {
+              p.segIdx = 0;
+              p.segProgress = 0;
+              if (p.speedKmh === "random") {
+                p.actualSpeed = CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4;
+              }
+              break;
+            } else {
+              p.dir = -1;
+              p.segProgress = 1;
+            }
+          }
+        } else if (p.dir === -1 && p.segProgress <= 0) {
+          if (p.segIdx > 0) {
+            p.segIdx--;
+            p.segProgress = 1;
+          } else {
+            p.dir = 1;
+            p.segProgress = 0;
+          }
+        }
+      }
+
+      const curPt1 = p.route[p.segIdx];
+      const curPt2 = p.route[p.segIdx + 1];
+      p.curLat = curPt1[0] + (curPt2[0] - curPt1[0]) * p.segProgress;
+      p.curLon = curPt1[1] + (curPt2[1] - curPt1[1]) * p.segProgress;
+
+      if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
+        const distFromCenter = getDist(CONFIG.zone.center[0], CONFIG.zone.center[1], p.curLat, p.curLon);
+        if (distFromCenter > CONFIG.zone.radius) {
+          if (p.loopMode === "teleport" || p.loopMode === "loop") {
+            p.segIdx = 0;
+            p.segProgress = 0;
+            p.curLat = p.route[0][0];
+            p.curLon = p.route[0][1];
+          } else {
+            p.dir *= -1;
+          }
+        }
+      }
+
+      p.marker.geometry ? p.marker.geometry.setCoordinates([p.curLat, p.curLon]) : p.marker.setLatLng([p.curLat, p.curLon]);
+
+      if (playerPos) {
+        const d = getDist(playerPos[0], playerPos[1], p.curLat, p.curLon);
+        if (d <= captureRadius) {
+          p.caught = true;
+          map.removeLayer(p.marker);
+          caughtCount++;
+          score += (p.pointsReward || 100);
+          playCatchSound();
+          if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+          updateHud();
+
+          if (caughtCount >= activePhantoms.length) {
+            finishHunt("Все фантомы в секторе успешно перехвачены!");
+          }
+        }
+      }
+    });
+  }, 200);
+
+  setInterval(() => {
+    if (gameOver) return;
+    if (timeLeft > 0) {
+      timeLeft--;
+      updateHud();
+    }
+    if (timeLeft <= 0 && CONFIG.endCondition === "timer") {
+      finishHunt("Время охоты истекло!");
+    }
+  }, 1000);
 
   updateHud();
 });
-let score = 0, caughtCount = 0, timeLeft = CONFIG.durationSec, gameOver = false;
-
-function updateHud() {
-  document.getElementById('hCaught').textContent = `${caughtCount} / ${activePhantoms.length}`;
-  document.getElementById('hScore').textContent = score;
-  const m = String(Math.floor(timeLeft / 60)).padStart(2, '0');
-  const s = String(timeLeft % 60).padStart(2, '0');
-  document.getElementById('hTime').textContent = `${m}:${s}`;
-}
-
-function setPlayerPosition(lat, lon, sourceLabel) {
-  playerPos = [lat, lon];
-  if (playerPlacemark) playerPlacemark.geometry.setCoordinates(playerPos);
-  if (radiusCircle) radiusCircle.geometry.setCoordinates(playerPos);
-  document.getElementById('gpsStatus').textContent = sourceLabel;
-}
-
-if ("geolocation" in navigator) {
-  navigator.geolocation.watchPosition(
-    pos => {
-      if (!simMode) {
-        const firstFix = !playerPos;
-        setPlayerPosition(pos.coords.latitude, pos.coords.longitude, `🛰 GPS точен (±${Math.round(pos.coords.accuracy)}м)`);
-        if (firstFix && ymap) ymap.setCenter(playerPos, 16);
-      }
-    },
-    err => {
-      if (!simMode) document.getElementById('gpsStatus').textContent = "⚠️ Включите геолокацию на телефоне";
-    },
-    {enableHighAccuracy: true, maximumAge: 2000, timeout: 10000}
-  );
-}
-
-function centerOnPlayer() {
-  if (playerPos && ymap) ymap.setCenter(playerPos, 17);
-}
-
-function toggleSimMode() {
-  simMode = !simMode;
-  const btn = document.getElementById('simBtn');
-  if (simMode) {
-    btn.textContent = "🛰 Реальный GPS";
-    if (ymap) ymap.setCenter(startCenter, 15);
-    setPlayerPosition(startCenter[0], startCenter[1], "🕹 Тест: кликайте по карте");
-  } else {
-    btn.textContent = "🕹 Тест GPS";
-    document.getElementById('gpsStatus').textContent = "📡 Ожидание GPS...";
-  }
-}
-
-function copySecretPassword() {
-  const pwd = "хищник";
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(pwd).catch(() => {});
-  }
-  const btn = document.getElementById('copyBtn');
-  btn.textContent = '✅ Пароль «хищник» скопирован! Вернуться в квест';
-  btn.onclick = () => { if (tg) tg.close(); else window.close(); };
-}
-
-function finishHunt(reasonText) {
-  if (gameOver) return;
-  gameOver = true;
-
-  const maxScore = activePhantoms.reduce((sum, p) => sum + (parseInt(p.pointsReward, 10) || 100), 0);
-  const percent = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
-  const unlockedNext = maxScore > 0 && percent >= 80;
-
-  const codeEl = document.getElementById('codeVal');
-  const btn = document.getElementById('copyBtn');
-
-  if (unlockedNext) {
-    document.getElementById('endTitle').textContent = '🏆 ОХОТА ЗАВЕРШЕНА!';
-    document.getElementById('endDesc').innerHTML =
-      `${reasonText}<br><br>` +
-      `Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>` +
-      `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br><br>` +
-      `🔓 Вы набрали ≥ 80%! Открыт пароль к следующей главе <b>«Стражник Земли: Хищник»</b>:`;
-    codeEl.textContent = 'хищник';
-    codeEl.style.display = 'block';
-    btn.textContent = '📋 Скопировать пароль «хищник»';
-    btn.onclick = copySecretPassword;
-  } else {
-    document.getElementById('endTitle').textContent = '👻 ОХОТА ЗАВЕРШЕНА';
-    document.getElementById('endDesc').innerHTML =
-      `${reasonText}<br><br>` +
-      `Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>` +
-      `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br><br>` +
-      `🔒 Для получения пароля к игре <b>«Стражник Земли: Хищник»</b> нужно набрать минимум <b>80%</b> баллов.`;
-    codeEl.style.display = 'none';
-    btn.textContent = '🔙 Вернуться в квест и нажать «Продолжить»';
-    btn.onclick = () => { if (tg) tg.close(); else window.close(); };
-  }
-
-  document.getElementById('endModal').classList.add('on');
-
-  if (API_URL && USER_ID) {
-    fetch(`${API_URL}/api/game_result`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        tg_user_id: USER_ID,
-        quest_id: QUEST_ID,
-        game_type: "phantom_hunt",
-        score: score,
-        penalty_sec: 0,
-        details: `Охота: ${caughtCount}/${activePhantoms.length}, баллов: ${score}/${maxScore} (${percent}%)`
-      })
-    }).catch(() => {});
-  }
-}
-
-setInterval(() => {
-  if (gameOver || !ymap) return;
-
-  activePhantoms.forEach(p => {
-    if (p.caught || p.route.length < 2) return;
-
-    let remainingMeters = (p.actualSpeed * 1000 / 3600) * 0.2;
-    const maxSeg = p.route.length - 2;
-
-    while (remainingMeters > 0) {
-      const pt1 = p.route[p.segIdx];
-      const pt2 = p.route[p.segIdx + 1];
-      const segDist = getDist(pt1[0], pt1[1], pt2[0], pt2[1]);
-
-      if (segDist < 0.5) {
-        p.segProgress = p.dir === 1 ? 1 : 0;
-      } else {
-        const distLeftOnSeg = p.dir === 1 ? segDist * (1 - p.segProgress) : segDist * p.segProgress;
-        if (remainingMeters < distLeftOnSeg) {
-          p.segProgress += (remainingMeters / segDist) * p.dir;
-          remainingMeters = 0;
-          break;
-        } else {
-          remainingMeters -= distLeftOnSeg;
-          p.segProgress = p.dir === 1 ? 1 : 0;
-        }
-      }
-
-      if (p.dir === 1 && p.segProgress >= 1) {
-        if (p.segIdx < maxSeg) {
-          p.segIdx++;
-          p.segProgress = 0;
-        } else {
-          if (p.loopMode === "loop") {
-            p.segIdx = 0;
-            p.segProgress = 0;
-          } else if (p.loopMode === "teleport") {
-            p.segIdx = 0;
-            p.segProgress = 0;
-            if (p.speedKmh === "random") {
-              p.actualSpeed = CONFIG.vehicleMode === "car" ? 20 + Math.random()*25 : 3 + Math.random()*4;
-            }
-            break;
-          } else {
-            p.dir = -1;
-            p.segProgress = 1;
-          }
-        }
-      } else if (p.dir === -1 && p.segProgress <= 0) {
-        if (p.segIdx > 0) {
-          p.segIdx--;
-          p.segProgress = 1;
-        } else {
-          p.dir = 1;
-          p.segProgress = 0;
-        }
-      }
-    }
-
-    const curPt1 = p.route[p.segIdx];
-    const curPt2 = p.route[p.segIdx + 1];
-    p.curLat = curPt1[0] + (curPt2[0] - curPt1[0]) * p.segProgress;
-    p.curLon = curPt1[1] + (curPt2[1] - curPt1[1]) * p.segProgress;
-
-    if (CONFIG.zone && CONFIG.zone.center && CONFIG.zone.radius) {
-      const distFromCenter = getDist(CONFIG.zone.center[0], CONFIG.zone.center[1], p.curLat, p.curLon);
-      if (distFromCenter > CONFIG.zone.radius) {
-        if (p.loopMode === "teleport" || p.loopMode === "loop") {
-          p.segIdx = 0;
-          p.segProgress = 0;
-          p.curLat = p.route[0][0];
-          p.curLon = p.route[0][1];
-        } else {
-          p.dir *= -1;
-        }
-      }
-    }
-
-    p.marker.geometry.setCoordinates([p.curLat, p.curLon]);
-
-    if (playerPos) {
-      const d = getDist(playerPos[0], playerPos[1], p.curLat, p.curLon);
-      if (d <= captureRadius) {
-        p.caught = true;
-        ymap.geoObjects.remove(p.marker);
-        caughtCount++;
-        score += (p.pointsReward || 100);
-        playCatchSound();
-        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-        updateHud();
-
-        if (caughtCount >= activePhantoms.length) {
-          finishHunt("Все фантомы в секторе успешно перехвачены!");
-        }
-      }
-    }
-  });
-}, 200);
-
-setInterval(() => {
-  if (gameOver) return;
-  if (timeLeft > 0) {
-    timeLeft--;
-    updateHud();
-  }
-  if (timeLeft <= 0 && CONFIG.endCondition === "timer") {
-    finishHunt("Время охоты истекло!");
-  }
-}, 1000);
-
-updateHud();
 </script>
 </body>
 </html>
