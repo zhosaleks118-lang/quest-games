@@ -111,38 +111,41 @@ window.addEventListener('DOMContentLoaded', () => {
     const urlParams = new URLSearchParams(window.location.search);
     const rawCfg = urlParams.get('cfg');
     if (rawCfg) {
-      let parsedCfg = null;
-      if (rawCfg.trim().startsWith('{')) {
-        parsedCfg = JSON.parse(rawCfg);
-      } else {
-        const b64 = rawCfg.replace(/-/g, '+').replace(/_/g, '/');
-        const binStr = atob(b64);
-        const bytes = new Uint8Array(binStr.length);
-        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
-        const jsonStr = new TextDecoder().decode(bytes);
-        parsedCfg = JSON.parse(jsonStr);
-      }
-      if (parsedCfg) {
-        CONFIG = { ...DEFAULT_CONFIG, ...parsedCfg };
-      }
+      let b64 = rawCfg.trim().replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4 !== 0) b64 += '=';
+      const binStr = atob(b64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+      const jsonStr = new TextDecoder('utf-8').decode(bytes);
+      const parsed = JSON.parse(jsonStr);
+      CONFIG = { ...DEFAULT_CONFIG, ...parsed };
     }
     API_URL = urlParams.get('api') || "";
     USER_ID = parseInt(urlParams.get('uid') || "0", 10);
     QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
   } catch (e) {
-    alert("Ошибка чтения настроек этапа: " + e.message);
+    alert("Ошибка cfg: " + e.message);
+  }
+
+   function yandexToOsmLat(lat) {
+    const rad = lat * Math.PI / 180;
+    const e = 0.0818191908426;
+    const sinLat = Math.sin(rad);
+    const mercY = Math.log(Math.tan(Math.PI / 4 + rad / 2) * Math.pow((1 - e * sinLat) / (1 + e * sinLat), e / 2));
+    return (2 * Math.atan(Math.exp(mercY)) - Math.PI / 2) * 180 / Math.PI;
   }
 
   function fixPt(pt) {
     if (!Array.isArray(pt) || pt.length < 2) return null;
-    const a = parseFloat(pt[0]);
-    const b = parseFloat(pt[1]);
+    let a = parseFloat(pt[0]);
+    let b = parseFloat(pt[1]);
     if (isNaN(a) || isNaN(b)) return null;
-    // Для Беларуси/РФ широта ~50..60, долгота ~20..40; если перепутаны местами — меняем
-    if (a < 45 && b > 45) return new Array(b, a);
+    if (a < 45 && b > 45) {
+      const tmp = a; a = b; b = tmp;
+    }
+    a = yandexToOsmLat(a);
     return new Array(a, b);
   }
-
   if (CONFIG.zone && CONFIG.zone.center) {
     CONFIG.zone.center = fixPt(CONFIG.zone.center);
   }
