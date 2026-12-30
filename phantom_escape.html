@@ -71,19 +71,16 @@ window.addEventListener('DOMContentLoaded', () => {
   const mapEl = document.getElementById('map');
   if (!mapEl) return;
 
-  // Инициализация карты в стандартной проекции (работает стабильно в Telegram WebView)
   const map = L.map('map', {
     zoomControl: false,
     tap: true
   }).setView(startCenter, 15);
 
-  // Основной слой карты (подробная схема с домами, дорогами и тропинками)
   const mainTiles = L.tileLayer('https://{s}.tile.openstreetmap.' + 'org/{z}/{x}/{y}.png', {
     maxZoom: 19,
     attribution: '© OpenStreetMap'
   }).addTo(map);
 
-  // Запасной слой на случай медленного ответа основного сервера
   mainTiles.on('tileerror', () => {
     L.tileLayer('https://{s}.basemaps.cartocdn.' + 'com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
       maxZoom: 19,
@@ -91,7 +88,18 @@ window.addEventListener('DOMContentLoaded', () => {
     }).addTo(map);
   });
 
-  setTimeout(() => map.invalidateSize(), 250);
+ // Пересчёт размера карты при открытии, развороте окна Telegram и повороте экрана
+setTimeout(() => map.invalidateSize(), 250);
+setTimeout(() => map.invalidateSize(), 800);
+
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => map.invalidateSize()).observe(mapEl);
+}
+window.addEventListener('resize', () => map.invalidateSize());
+if (tg && tg.onEvent) {
+  tg.onEvent('viewportChanged', () => map.invalidateSize());
+}
+
 
   if (CFG.zone && CFG.zone.center && CFG.zone.radius) {
     L.circle(CFG.zone.center, {
@@ -108,12 +116,14 @@ window.addEventListener('DOMContentLoaded', () => {
   let lives = CFG.lives || 3;
   let currentCpIdx = 0;
   let standSec = 0;
-  let phase = "chase";
-  let phaseTimer = 60;
   let gameOver = false;
   let simMode = false;
   let playerPos = null;
   let lastMovePos = null;
+
+  function randInt(min, max) {
+    return Math.floor(Math.random() * (max - min + 1)) + min;
+  }
 
   const cpMarkers = (CFG.checkpoints || []).map((pt, i) => {
     const icon = L.divIcon({
@@ -122,6 +132,7 @@ window.addEventListener('DOMContentLoaded', () => {
       iconSize: new Array(26, 26),
       iconAnchor: new Array(13, 13)
     });
+
     return L.marker(pt, { icon, interactive: false }).addTo(map);
   });
 
@@ -133,32 +144,47 @@ window.addEventListener('DOMContentLoaded', () => {
   }).addTo(map);
 
   const hunters = (CFG.phantoms || []).map((pt, i) => {
+    const startResting = i > 0 && (i % 2 === 1);
+    const initialPhase = startResting ? "rest" : "chase";
+    const initialTimer = startResting
+      ? randInt(10, 25)
+      : (i === 0 ? randInt(45, 65) : randInt(20, 50));
+
     const icon = L.divIcon({
       className: '',
-      html: `<div class="phantom-icon" id="ph_${i}">👹</div>`,
+      html: `<div class="phantom-icon ${initialPhase === 'rest' ? 'sleeping' : ''}" id="ph_${i}">👹</div>`,
       iconSize: new Array(32, 32),
       iconAnchor: new Array(16, 16)
     });
+
     const m = L.marker(pt, { icon, interactive: false }).addTo(map);
+
     return {
       id: i,
       startPt: [...pt],
       lat: pt[0],
       lon: pt[1],
       marker: m,
+      phase: initialPhase,
+      phaseTimer: initialTimer,
+      chaseDuration: randInt(45, 75),
+      restDuration: randInt(20, 40),
+      returning: false,
       cooldown: 0,
       wanderAngle: Math.random() * Math.PI * 2,
       wanderTimer: 0
     };
   });
-
-
   function getDist(lat1, lon1, lat2, lon2) {
     const R = 6371000;
     const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
     const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
     const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2;
     return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  }
+
+  function hasActiveHunters() {
+    return hunters.some(h => h.phase === "chase" && !h.returning);
   }
 
   function updateHud() {
@@ -169,7 +195,21 @@ window.addEventListener('DOMContentLoaded', () => {
     if (hCps) hCps.textContent = `${currentCpIdx} / ${(CFG.checkpoints || []).length}`;
     if (hLives) hLives.textContent = lives > 0 ? "❤️".repeat(lives) : "💀 0";
     if (hStand) hStand.textContent = `${standSec}с`;
-    if (hState) hState.textContent = phase === "chase" ? `Охота ${phaseTimer}с` : `💤 Отдых ${phaseTimer}с`;
+
+    if (hState && hunters.length > 0) {
+      const chasing = hunters.filter(h => h.phase === "chase" && !h.returning);
+      const returningCount = hunters.filter(h => h.returning).length;
+
+      if (chasing.length > 0) {
+        const minChase = Math.min(...chasing.map(h => h.phaseTimer));
+        hState.textContent = `👹 ${chasing.length}/${hunters.length} (${minChase}с)`;
+      } else if (returningCount > 0) {
+        hState.textContent = `↩️ Возврат (${returningCount})`;
+      } else {
+        const minRest = Math.min(...hunters.map(h => h.phaseTimer));
+        hState.textContent = `💤 Спят (${minRest}с)`;
+      }
+    }
   }
 
   function setBanner(text, cls) {
@@ -237,20 +277,29 @@ window.addEventListener('DOMContentLoaded', () => {
   map.on('click', handleMapTap);
   map.on('tap', handleMapTap);
 
-  function loseLife(reason) {
+  function sendHunterBack(h) {
+    h.returning = true;
+    h.cooldown = 0;
+    const el = document.getElementById(`ph_${h.id}`);
+    if (el) {
+      el.classList.remove('sleeping');
+      el.classList.add('returning');
+    }
+  }
+
+  function loseLife(reason, catcherHunter = null) {
     lives--;
     if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
     updateHud();
     if (lives <= 0) {
       finishEscape(false, "Все жизни потеряны! " + reason);
     } else {
-      setBanner(`💥 Потеряна жизнь (${reason})! Осталось: ${lives}`, "danger");
-      hunters.forEach(h => {
-        h.lat = h.startPt[0];
-        h.lon = h.startPt[1];
-        h.marker.setLatLng(h.startPt);
-        h.cooldown = 6;
-      });
+      setBanner(`💥 Потеряна жизнь (${reason})! Хищник возвращается на базу.`, "danger");
+      if (catcherHunter) {
+        sendHunterBack(catcherHunter);
+      } else {
+        hunters.forEach(h => sendHunterBack(h));
+      }
     }
   }
 
@@ -296,18 +345,34 @@ window.addEventListener('DOMContentLoaded', () => {
   setInterval(() => {
     if (gameOver) return;
 
-    phaseTimer--;
-    if (phaseTimer <= 0) {
-      if (phase === "chase") {
-        phase = "rest";
-        phaseTimer = 30;
-        hunters.forEach((_, i) => document.getElementById(`ph_${i}`)?.classList.add('sleeping'));
-        setBanner("💤 Фантомы устали и отдыхают 30 сек! Бегите к точке!", "rest");
+    let phaseChanged = false;
+
+    hunters.forEach(h => {
+      if (h.cooldown > 0) h.cooldown--;
+      if (h.returning) return;
+
+      h.phaseTimer--;
+      if (h.phaseTimer <= 0) {
+        phaseChanged = true;
+        const el = document.getElementById(`ph_${h.id}`);
+        if (h.phase === "chase") {
+          h.phase = "rest";
+          h.phaseTimer = h.restDuration + randInt(-4, 4);
+          el?.classList.add('sleeping');
+        } else {
+          h.phase = "chase";
+          h.phaseTimer = h.chaseDuration + randInt(-5, 5);
+          el?.classList.remove('sleeping');
+        }
+      }
+    });
+
+    if (phaseChanged) {
+      const activeCount = hunters.filter(h => h.phase === "chase" && !h.returning).length;
+      if (activeCount === 0) {
+        setBanner("💤 Все фантомы сейчас отдыхают! Бегите к точке!", "rest");
       } else {
-        phase = "chase";
-        phaseTimer = 60;
-        hunters.forEach((_, i) => document.getElementById(`ph_${i}`)?.classList.remove('sleeping'));
-        setBanner("👹 Фантомы вышли на охоту! Двигайтесь или замрите!", "");
+        setBanner(`👹 На охоте фантомов: ${activeCount} из ${hunters.length}! Будьте осторожны!`, "");
       }
     }
 
@@ -316,12 +381,11 @@ window.addEventListener('DOMContentLoaded', () => {
       if (standSec >= 60) {
         standSec = 0;
         loseLife("Вы стояли на месте дольше 60 секунд!");
-      } else if (standSec >= 3 && phase === "chase") {
+      } else if (standSec >= 3 && hasActiveHunters()) {
         setBanner(`🥷 Вы замерли — фантомы вас не видят! Осталось скрытности: ${60 - standSec}с`, "stealth");
       }
     }
 
-    hunters.forEach(h => { if (h.cooldown > 0) h.cooldown--; });
     updateHud();
   }, 1000);
 
@@ -345,14 +409,39 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     const isStealth = (standSec >= 3);
+
     hunters.forEach(h => {
-      if (phase !== "chase" || h.cooldown > 0) return;
+      if (h.returning) {
+        const distHome = getDist(h.lat, h.lon, h.startPt[0], h.startPt[1]);
+        if (distHome <= 3) {
+          h.lat = h.startPt[0];
+          h.lon = h.startPt[1];
+          h.marker.setLatLng(h.startPt);
+          h.returning = false;
+          h.cooldown = 3;
+          const el = document.getElementById(`ph_${h.id}`);
+          if (el) {
+            el.classList.remove('returning');
+            if (h.phase === "rest") el.classList.add('sleeping');
+          }
+        } else {
+          const returnSpeedKmh = baseSpeedKmh * 1.4;
+          const stepMeters = (returnSpeedKmh * 1000 / 3600) * 0.25;
+          const ratio = Math.min(1, stepMeters / distHome);
+          h.lat += (h.startPt[0] - h.lat) * ratio;
+          h.lon += (h.startPt[1] - h.lon) * ratio;
+          h.marker.setLatLng([h.lat, h.lon]);
+        }
+        return;
+      }
+
+      if (h.phase !== "chase" || h.cooldown > 0) return;
 
       const d = getDist(h.lat, h.lon, playerPos[0], playerPos[1]);
 
       if (!isStealth) {
         if (d <= catchDist) {
-          loseLife("Хищник настиг вас!");
+          loseLife("Хищник настиг вас!", h);
           return;
         }
         if (d > 1) {
@@ -408,8 +497,9 @@ window.addEventListener('DOMContentLoaded', () => {
   .btn { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 8px 12px; font-size: 13px; font-weight: 600; cursor: pointer; }
   .cp-icon { width: 26px; height: 26px; border-radius: 50%; background: #f59e0b; color: #000; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 2px solid #fff; }
   .cp-icon.done { background: #10b981; color: #fff; }
-  .phantom-icon { width: 32px; height: 32px; font-size: 24px; display: flex; align-items: center; justify-content: center; transition: opacity 0.3s; }
+  .phantom-icon { width: 32px; height: 32px; font-size: 24px; display: flex; align-items: center; justify-content: center; transition: opacity 0.3s, transform 0.3s; }
   .phantom-icon.sleeping { opacity: 0.45; filter: grayscale(1); }
+  .phantom-icon.returning { opacity: 0.65; filter: hue-rotate(180deg); transform: scale(0.9); }
   .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 9999; align-items: center; justify-content: center; padding: 20px; }
   .modal.on { display: flex; }
   .modal-card { background: #0f172a; border: 1px solid #334155; border-radius: 14px; padding: 20px; max-width: 340px; width: 100%; text-align: center; }
@@ -421,7 +511,7 @@ window.addEventListener('DOMContentLoaded', () => {
     <div>Точки<div class="hud-val" id="hCps">0 / 0</div></div>
     <div>Жизни<div class="hud-val" id="hLives">❤️❤️❤️</div></div>
     <div>Замер<div class="hud-val" id="hStand">0с</div></div>
-    <div>Фаза<div class="hud-val" id="hState">Охота 60с</div></div>
+    <div>Фаза<div class="hud-val" id="hState">👹 1/2</div></div>
   </div>
   <div class="status-banner" id="banner">👹 Фантомы вышли на охоту! Бегите к точке #1!</div>
   <div id="map"></div>
