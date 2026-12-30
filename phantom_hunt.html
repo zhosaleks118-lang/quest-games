@@ -349,6 +349,21 @@ window.addEventListener('DOMContentLoaded', async () => {
   map.on('click', handleMapTap);
   map.on('tap', handleMapTap);
 
+  function closeHuntWindow() {
+    if (window.Telegram && window.Telegram.WebApp) {
+      try {
+        window.Telegram.WebApp.close();
+      } catch (e) {}
+    }
+    setTimeout(() => {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.close();
+      }
+    }, 250);
+  }
+
   window.copySecretPassword = function() {
     const pwd = "хищник";
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -356,7 +371,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     }
     const btn = document.getElementById('copyBtn');
     btn.textContent = '✅ Пароль «хищник» скопирован! Вернуться в квест';
-    btn.onclick = () => { if (tg) tg.close(); else window.close(); };
+    btn.onclick = closeHuntWindow;
   };
 
   function finishHunt(reasonText) {
@@ -366,6 +381,7 @@ window.addEventListener('DOMContentLoaded', async () => {
     const maxScore = activePhantoms.reduce((sum, p) => sum + (parseInt(p.pointsReward, 10) || 100), 0);
     const percent = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
     const unlockedNext = maxScore > 0 && percent >= 80;
+    const awardedRank = unlockedNext ? "Младший капрал корпуса Стражников Земли" : null;
 
     const codeEl = document.getElementById('codeVal');
     const btn = document.getElementById('copyBtn');
@@ -375,7 +391,11 @@ window.addEventListener('DOMContentLoaded', async () => {
       document.getElementById('endDesc').innerHTML =
         `${reasonText}<br><br>` +
         `Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>` +
-        `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br><br>` +
+        `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br>` +
+        `<div style="margin:12px 0; padding:10px; background:linear-gradient(135deg, #1e3a8a, #0f172a); border:1px solid #facc15; border-radius:10px; box-shadow:0 0 12px rgba(250,204,21,0.25);">` +
+          `<div style="font-size:11px; text-transform:uppercase; letter-spacing:1px; color:#93c5fd;">🎖 Присвоено воинское звание</div>` +
+          `<div style="font-size:15px; font-weight:800; color:#facc15; margin-top:3px;">${awardedRank}</div>` +
+        `</div>` +
         `🔓 Вы набрали ≥ 80%! Открыт пароль к следующей главе <b>«Стражник Земли: Хищник»</b>:`;
       codeEl.textContent = 'хищник';
       codeEl.style.display = 'block';
@@ -387,15 +407,16 @@ window.addEventListener('DOMContentLoaded', async () => {
         `${reasonText}<br><br>` +
         `Поймано фантомов: <b>${caughtCount} из ${activePhantoms.length}</b><br>` +
         `Набрано баллов: <b style="color:#facc15">${score} из ${maxScore} (${percent}%)</b><br><br>` +
-        `🔒 Для получения пароля к игре <b>«Стражник Земли: Хищник»</b> нужно набрать минимум <b>80%</b> баллов.`;
+        `🔒 Для получения звания <b>«Младший капрал корпуса Стражников Земли»</b> и пароля к следующей главе нужно набрать минимум <b>80%</b> баллов.`;
       codeEl.style.display = 'none';
       btn.textContent = '🔙 Вернуться в квест и нажать «Продолжить»';
-      btn.onclick = () => { if (tg) tg.close(); else window.close(); };
+      btn.onclick = closeHuntWindow;
     }
 
     document.getElementById('endModal').classList.add('on');
 
     if (API_URL && USER_ID) {
+      const rankNote = awardedRank ? ` | Звание: ${awardedRank}` : "";
       fetch(`${API_URL}/api/game_result`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -404,8 +425,10 @@ window.addEventListener('DOMContentLoaded', async () => {
           quest_id: QUEST_ID,
           game_type: "phantom_hunt",
           score: score,
+          max_score: maxScore,
+          rank: awardedRank,
           penalty_sec: 0,
-          details: `Охота: ${caughtCount}/${activePhantoms.length}, баллов: ${score}/${maxScore} (${percent}%)`
+          details: `Охота: ${caughtCount}/${activePhantoms.length}, баллов: ${score}/${maxScore} (${percent}%)${rankNote}`
         })
       }).catch(() => {});
     }
