@@ -339,8 +339,29 @@ if (tg && tg.onEvent) {
   }
 
   window.closeGame = function() {
-    if (tg) tg.close(); else window.close();
+    // 1. Если открыто внутри Telegram Mini App — пробуем закрыть WebApp
+    if (window.Telegram && window.Telegram.WebApp) {
+      try {
+        window.Telegram.WebApp.close();
+      } catch (e) {}
+    }
+
+    // 2. Запасной вариант (если tg.close() не сработал через 250 мс)
+    setTimeout(() => {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.close();
+        // Если браузер запретил закрывать вкладку — меняем текст кнопки на подсказку
+        const btn = document.querySelector('#endModal .btn');
+        if (btn) {
+          btn.textContent = "✔️ Результат сохранён! Закройте окно крестиком ✕";
+          btn.style.background = "#10b981";
+        }
+      }
+    }, 250);
   };
+
 
   setInterval(() => {
     if (gameOver) return;
