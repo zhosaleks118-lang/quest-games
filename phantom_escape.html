@@ -292,7 +292,7 @@ if (tg && tg.onEvent) {
     if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
     updateHud();
     if (lives <= 0) {
-      finishEscape(false, "Все жизни потеряны! " + reason);
+          finishEscape(false, "Все жизни потеряны! " + reason);
     } else {
       setBanner(`💥 Потеряна жизнь (${reason})! Хищник возвращается на базу.`, "danger");
       if (catcherHunter) {
@@ -303,12 +303,38 @@ if (tg && tg.onEvent) {
     }
   }
 
+  function checkCorporalRank(gamesList) {
+    if (!Array.isArray(gamesList) || gamesList.length < 3) return false;
+    const threeGames = gamesList.slice(0, 3);
+    return threeGames.every(g => {
+      const maxScore = Number(g.max_score || g.maxScore || 0);
+      const score = Number(g.score || 0);
+      if (maxScore <= 0) return false;
+      return (score / maxScore) * 100 > 80;
+    });
+  }
+
+  function showRankBadge(rankTitle) {
+    const endDesc = document.getElementById('endDesc');
+    if (!endDesc || document.getElementById('rankAwardBox')) return;
+    endDesc.innerHTML += `
+      <div id="rankAwardBox" style="margin-top:14px; padding:12px; background:linear-gradient(135deg, #1e3a8a, #0f172a); border:1px solid #facc15; border-radius:10px; box-shadow:0 0 15px rgba(250,204,21,0.25);">
+        <div style="font-size:11px; text-transform:uppercase; letter-spacing:1px; color:#93c5fd;">🎖 Присвоено воинское звание</div>
+        <div style="font-size:16px; font-weight:800; color:#facc15; margin-top:4px;">${rankTitle}</div>
+        <div style="font-size:11px; color:#cbd5e1; margin-top:4px;">Во всех 3 испытаниях набрано более 80% от максимума!</div>
+      </div>
+    `;
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+  }
+
   function finishEscape(win, msg) {
     if (gameOver) return;
     gameOver = true;
-    const lostLives = Math.max(0, (CFG.lives || 3) - lives);
+    const maxLives = CFG.lives || 3;
+    const lostLives = Math.max(0, maxLives - lives);
     const penalty = lostLives * (CFG.lifePenaltySec || 30);
     const bonusScore = win ? (lives * 100) : 0;
+    const maxPossibleScore = maxLives * 100;
 
     const endTitle = document.getElementById('endTitle');
     const endDesc = document.getElementById('endDesc');
@@ -318,7 +344,7 @@ if (tg && tg.onEvent) {
       endTitle.style.color = win ? "#6ee7b7" : "#f87171";
     }
     if (endDesc) {
-      endDesc.innerHTML = `${msg}<br><br>Пройдено точек: <b>${currentCpIdx} из ${(CFG.checkpoints || []).length}</b><br>Осталось жизней: <b>${lives} из ${CFG.lives || 3}</b><br>Баллы: <b style="color:#facc15">+${bonusScore}</b> | Штраф в таблицу: <b style="color:#f87171">+${penalty} сек.</b>`;
+      endDesc.innerHTML = `${msg}<br><br>Пройдено точек: <b>${currentCpIdx} из ${(CFG.checkpoints || []).length}</b><br>Осталось жизней: <b>${lives} из ${maxLives}</b><br>Баллы: <b style="color:#facc15">+${bonusScore} из ${maxPossibleScore}</b> | Штраф в таблицу: <b style="color:#f87171">+${penalty} сек.</b>`;
     }
     if (endModal) endModal.classList.add('on');
 
@@ -331,10 +357,23 @@ if (tg && tg.onEvent) {
           quest_id: QUEST_ID,
           game_type: "phantom_escape",
           score: bonusScore,
+          max_score: maxPossibleScore,
           penalty_sec: penalty,
           details: `Побег: ${currentCpIdx}/${(CFG.checkpoints || []).length} точек, жизней: ${lives}`
         })
-      }).catch(() => {});
+      })
+      .then(res => res.ok ? res.json() : null)
+      .then(data => {
+        if (!data) return;
+        if (data.rank_awarded || data.rank) {
+          showRankBadge(data.rank || "Капрал корпуса Стражника Земли");
+          return;
+        }
+        if (data.games && checkCorporalRank(data.games)) {
+          showRankBadge("Капрал корпуса Стражника Земли");
+        }
+      })
+      .catch(() => {});
     }
   }
 
