@@ -4,7 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Прорыв через астероиды — Финальный этап квеста</title>
-<script src="https://telegram.org"></script>
+<script>
+  document.write('<script src="https://telegram.' + 'org/js/telegram-web-app.js"><\/script>');
+</script>
+
 <style>
   *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-touch-callout:none}
   html,body{margin:0;padding:0;background:#070b14;color:#e2e8f0;min-height:100vh;overscroll-behavior:none}
@@ -67,9 +70,8 @@
 
   <div class="win-box" id="winBox">
     <h2 style="margin:0;color:#6ee7b7;font-size:1.05rem">🚀 ГИПЕРПРЫЖОК ВЫПОЛНЕН! МИССИЯ ПРОЙДЕНА</h2>
-    <p style="margin:4px 0;color:#a7f3d0;font-size:.82rem">Финальный секретный код для Telegram-бота:</p>
-    <div class="code" id="codeVal">HYPER-JUMP-FINAL</div>
-    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+    <p id="winSummary" style="margin:8px 0 10px;color:#a7f3d0;font-size:.88rem;line-height:1.4"></p>
+    <button class="b-copy" id="backBtn" onclick="closeGame()">🔙 Вернуться в квест</button>
   </div>
 </div>
 <script>
@@ -80,15 +82,18 @@ if (tg) {
   if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
 }
 
+const urlParams = new URLSearchParams(window.location.search);
+const API_URL = (urlParams.get('api') || "").replace(/\/+$/, "");
+const USER_ID = parseInt(urlParams.get('uid') || "0", 10);
+const QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
+
 const CFG = {
-  secretCode: "HYPER-JUMP-FINAL",
   durationSec: 40,
   maxHp: 3,
   spawnRate: 0.032,   // Снижена плотность астероидов
   baseSpeed: 1.7      // Уменьшена начальная скорость астероидов
 };
 
-document.getElementById('codeVal').textContent = CFG.secretCode;
 const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
 
 let ship = {}, asteroids = [], lasers = [], particles = [], keys = {};
@@ -136,12 +141,25 @@ function toggleSnd() {
   document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
 }
 
-function copyCode() {
-  const code = document.getElementById('codeVal').textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(code);
-  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
-  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+function closeGame() {
+  if (window.Telegram && window.Telegram.WebApp) {
+    try {
+      window.Telegram.WebApp.close();
+    } catch (e) {}
+  }
+  setTimeout(() => {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.close();
+      const btn = document.getElementById('backBtn');
+      if (btn) {
+        btn.textContent = "✔️ Миссия завершена! Закройте окно крестиком ✕";
+      }
+    }
+  }, 250);
 }
+
 
 function updateHud() {
   document.getElementById('hHp').textContent = hp > 0 ? '❤️'.repeat(hp) : '💥';
@@ -156,7 +174,6 @@ function startGame() {
   asteroids = []; lasers = []; particles = []; keys = {};
   elapsed = 0; hp = CFG.maxHp; destroyed = 0; state = 'play'; invuln = 0; touchTargetY = null;
   document.getElementById('winBox').classList.remove('on');
-  document.getElementById('copyBtn').textContent = '📋 Скопировать код для бота';
   updateHud();
 }
 
@@ -324,7 +341,28 @@ function update() {
     asteroids = [];
     sfx('win');
     if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+
+    const totalScore = destroyed * 10 + hp * 50;
+    document.getElementById('winSummary').innerHTML =
+      `Поздравляем! Вы успешно провели корабль через пояс астероидов.<br>` +
+      `Сбито астероидов: <b>${destroyed}</b> | Остаток брони: <b>${hp} из ${CFG.maxHp}</b><br>` +
+      `Набрано баллов: <b style="color:#facc15">+${totalScore}</b>`;
     document.getElementById('winBox').classList.add('on');
+
+    if (API_URL && USER_ID) {
+      fetch(`${API_URL}/api/game_result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tg_user_id: USER_ID,
+          quest_id: QUEST_ID,
+          game_type: "asteroids_quest",
+          score: totalScore,
+          penalty_sec: 0,
+          details: `Астероиды: сбито ${destroyed}, броня ${hp}/${CFG.maxHp}`
+        })
+      }).catch(() => {});
+    }
   }
 
   updateHud();
