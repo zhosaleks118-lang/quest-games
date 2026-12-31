@@ -234,3 +234,106 @@ function pressKey(k) {
   if (k === '⌫') {
     guess.pop();
     beep(400, 0.06);
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+    updateSlots();
+  } else if (k === 'ВВОД') {
+    if (guess.length < 4) { beep(180, 0.15, 'sawtooth'); return; }
+    checkPin();
+  } else if (typeof k === 'number' && guess.length < 4 && !guess.includes(k)) {
+    guess.push(k);
+    beep(580, 0.07);
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+    updateSlots();
+  }
+}
+
+function checkPin() {
+  let exact = 0;
+  const row = document.createElement('div');
+  row.className = 'h-row';
+
+  const digitsDiv = document.createElement('div');
+  digitsDiv.className = 'h-digits';
+
+  guess.forEach((d, i) => {
+    const span = document.createElement('span');
+    span.className = 'hd ';
+    if (d === pin[i]) { span.classList.add('hd-g'); exact++; }
+    else if (pin.includes(d)) { span.classList.add('hd-y'); }
+    else { span.classList.add('hd-n'); }
+    span.textContent = d;
+    digitsDiv.appendChild(span);
+  });
+
+  attempts--;
+  document.getElementById('attLeft').textContent = attempts;
+
+  const info = document.createElement('span');
+  info.textContent = exact === 4 ? 'КОД ПРИНЯТ' : `Осталось: ${attempts}`;
+  row.appendChild(digitsDiv);
+  row.appendChild(info);
+  document.getElementById('hist').prepend(row);
+
+  if (exact === 4) {
+    phase = 3;
+    setPadEnabled(false);
+
+    const usedAttempts = CFG.maxAttempts - attempts;
+    const totalScore = 100 + attempts * 20;
+    document.getElementById('winSummary').innerHTML =
+      `Поздравляем! Бортовой терминал взломан за <b>${usedAttempts} из ${CFG.maxAttempts}</b> попыток.<br>` +
+      `Набрано баллов: <b style="color:#facc15">+${totalScore}</b>`;
+    document.getElementById('winBox').classList.add('on');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    Array.of(523, 659, 784, 1046).forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle'), i * 100));
+
+    if (API_URL && USER_ID) {
+      fetch(`${API_URL}/api/game_result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tg_user_id: USER_ID,
+          quest_id: QUEST_ID,
+          game_type: "terminal_hack",
+          score: totalScore,
+          penalty_sec: 0,
+          details: `Взлом терминала: попыток ${usedAttempts}/${CFG.maxAttempts}`
+        })
+      }).catch(() => {});
+    }
+  } else if (attempts <= 0) {
+    beep(130, 0.4, 'sawtooth');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+    const msg = `ТРЕВОГА! Попытки исчерпаны. Код был: ${pin.join('')}. Перезапуск...`;
+    if (tg && tg.showAlert) { tg.showAlert(msg, initHack); } else { alert(msg); initHack(); }
+  } else {
+    beep(320, 0.14);
+    guess = [];
+    updateSlots();
+  }
+}
+
+window.addEventListener('keydown', e => {
+  if (phase === 1 && e.code === 'Space') { e.preventDefault(); capturePacket(); }
+  if (phase === 2) {
+    if (e.key >= '0' && e.key <= '9') pressKey(Number(e.key));
+    if (e.key === 'Backspace') pressKey('⌫');
+    if (e.key === 'Enter') pressKey('ВВОД');
+  }
+});
+
+function animCursor() {
+  if (phase === 1) {
+    curX += dir * speed;
+    if (curX >= 98) { curX = 98; dir = -1; }
+    if (curX <= 0) { curX = 0; dir = 1; }
+    document.getElementById('cursor').style.left = curX + '%';
+  }
+  requestAnimationFrame(animCursor);
+}
+
+initHack();
+animCursor();
+</script>
+</body>
+</html>
