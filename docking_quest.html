@@ -232,6 +232,123 @@ function update() {
   const elAl = document.getElementById('hAlign');
   elAl.textContent = (offsetY > 0 ? '+' : '') + offsetY + ' м';
   elAl.className = Math.abs(offsetY) <= CFG.maxOffsetY ? 'ok' : 'bad';
+  const elAng = document.getElementById('hAng');
+  elAng.textContent = deg + '°';
+  elAng.className = Math.abs(deg) <= CFG.maxAngleDeg ? 'ok' : 'bad';
+
+  document.getElementById('hFuel').textContent = Math.ceil(ship.fuel) + '%';
+
+  if (noseX >= dockX) {
+    const okSpeed = speed <= CFG.maxSafeSpeed;
+    const okY = Math.abs(offsetY) <= CFG.maxOffsetY;
+    const okAng = Math.abs(deg) <= CFG.maxAngleDeg;
+
+    if (okSpeed && okY && okAng) {
+      state = 'docked';
+      ship.vx = 0; ship.vy = 0; ship.ang = 0;
+      sfx('dock');
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+
+      const fuelLeft = Math.ceil(ship.fuel);
+      const totalScore = 100 + fuelLeft;
+      document.getElementById('statusMsg').innerHTML = '<b style="color:#10b981">Захваты шлюза сработали! Стыковка прошла идеально.</b>';
+      document.getElementById('winSummary').innerHTML =
+        `Поздравляем! Корабль успешно состыкован со станцией.<br>` +
+        `Остаток топлива: <b>${fuelLeft}%</b> | Набрано баллов: <b style="color:#facc15">+${totalScore}</b>`;
+      document.getElementById('winBox').classList.add('on');
+
+      if (API_URL && USER_ID) {
+        fetch(`${API_URL}/api/game_result`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            tg_user_id: USER_ID,
+            quest_id: QUEST_ID,
+            game_type: "station_docking",
+            score: totalScore,
+            penalty_sec: 0,
+            details: `Стыковка: топливо ${fuelLeft}%`
+          })
+        }).catch(() => {});
+      }
+    } else {
+      state = 'crashed';
+      sfx('crash');
+      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+      let reasons = [];
+      if (!okSpeed) reasons.push('высокая скорость');
+      if (!okY) reasons.push('мимо шлюза');
+      if (!okAng) reasons.push('сильный крен');
+      document.getElementById('statusMsg').innerHTML = `<b style="color:#ef4444">⚠️ ЖЁСТКОЕ КАСАНИЕ (${reasons.join(', ')})!</b> Перезапуск...`;
+      ship.vx = -1.2;
+      setTimeout(() => { if (state === 'crashed') resetShip(); }, 2000);
+    }
+  }
+}
+
+function draw() {
+  ctx.clearRect(0, 0, 760, 310);
+
+  ctx.fillStyle = '#cbd5e1';
+  stars.forEach(s => { ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill(); });
+
+  ctx.strokeStyle = 'rgba(16, 185, 129, 0.25)';
+  ctx.setLineDash([8, 8]);
+  ctx.beginPath(); ctx.moveTo(120, 155); ctx.lineTo(645, 155); ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3;
+  ctx.fillRect(665, 20, 85, 270); ctx.strokeRect(665, 20, 85, 270);
+  ctx.fillStyle = '#0f172a'; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
+  ctx.fillRect(685, 35, 45, 65); ctx.strokeRect(685, 35, 45, 65);
+  ctx.fillRect(685, 210, 45, 65); ctx.strokeRect(685, 210, 45, 65);
+
+  ctx.fillStyle = '#064e3b'; ctx.strokeStyle = '#10b981'; ctx.lineWidth = 3;
+  ctx.fillRect(645, 132, 20, 46); ctx.strokeRect(645, 132, 20, 46);
+  ctx.fillStyle = Math.floor(Date.now()/350)%2 ? '#10b981' : '#059669';
+  ctx.beginPath(); ctx.arc(645, 132, 4, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(645, 178, 4, 0, Math.PI*2); ctx.fill();
+
+  ctx.save();
+  ctx.translate(ship.x, ship.y);
+  ctx.rotate(ship.ang);
+
+  if (keys.fw && ship.fuel > 0) {
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath(); ctx.moveTo(-32, -8); ctx.lineTo(-52 - Math.random()*10, 0); ctx.lineTo(-32, 8); ctx.fill();
+  }
+  if (keys.bk && ship.fuel > 0) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(25, -10); ctx.lineTo(40, -14); ctx.lineTo(25, -6); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(25, 10); ctx.lineTo(40, 14); ctx.lineTo(25, 6); ctx.fill();
+  }
+  if (keys.up && ship.fuel > 0) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(-5, 14); ctx.lineTo(0, 28); ctx.lineTo(5, 14); ctx.fill();
+  }
+  if (keys.dn && ship.fuel > 0) {
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath(); ctx.moveTo(-5, -14); ctx.lineTo(0, -28); ctx.lineTo(5, -14); ctx.fill();
+  }
+
+  ctx.fillStyle = '#cbd5e1'; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-30, -24); ctx.lineTo(5, -8); ctx.lineTo(-8, -5); ctx.lineTo(-34, -18); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(-30, 24); ctx.lineTo(5, 8); ctx.lineTo(-8, 5); ctx.lineTo(-34, 18); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = '#f8fafc'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(-26, -7); ctx.lineTo(42, 0); ctx.lineTo(-26, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = '#0284c7';
+  ctx.beginPath(); ctx.moveTo(-2, -3); ctx.lineTo(16, 0); ctx.lineTo(-2, 3); ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function loop() { update(); draw(); requestAnimationFrame(loop); }
+resetShip();
+loop();
+</script>
+</body>
+</html>
 
   const elAng = document.getElementById('hAng');
   elAng.textContent = deg + '°';
