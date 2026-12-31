@@ -4,7 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Расшифровка звёздных координат — Этап квеста</title>
-<script src="https://telegram.org"></script>
+<script>
+  document.write('<script src="https://telegram.' + 'org/js/telegram-web-app.js"><\/script>');
+</script>
 <style>
   *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
   html,body{margin:0;padding:0;background:#070b14;color:#e2e8f0;min-height:100vh;overscroll-behavior:none}
@@ -27,7 +29,6 @@
   .msg{padding:8px;border-radius:8px;background:#0b1120;border:1px solid #1e2d4a;font-size:.82rem;text-align:center}
   .win-box{display:none;background:#064e3b;border:2px dashed #10b981;border-radius:12px;padding:12px;text-align:center;margin-top:10px}
   .win-box.on{display:block}
-  .code{font-size:1.65rem;font-weight:800;color:#6ee7b7;letter-spacing:2px;margin:4px 0;user-select:all}
   .b-copy{background:#059669;border:none;color:#fff;width:100%;margin-top:6px;padding:12px;border-radius:8px;font-size:.95rem;font-weight:700;cursor:pointer}
 </style>
 </head>
@@ -71,9 +72,8 @@
 
   <div class="win-box" id="winBox">
     <h2 style="margin:0;color:#6ee7b7;font-size:1.05rem">✅ КООРДИНАТЫ ПРЫЖКА ПОДТВЕРЖДЕНЫ!</h2>
-    <p style="margin:4px 0;color:#a7f3d0;font-size:.82rem">Секретный код перехода на следующий этап:</p>
-    <div class="code" id="codeVal">STAR-MAP-42</div>
-    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+    <p id="winSummary" style="margin:8px 0 10px;color:#a7f3d0;font-size:.88rem;line-height:1.4"></p>
+    <button class="b-copy" id="backBtn" onclick="closeGame()">🔙 Вернуться в квест</button>
   </div>
 </div>
 <script>
@@ -84,11 +84,10 @@ if (tg) {
   if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
 }
 
-const CFG = {
-  secretCode: "STAR-MAP-42"
-};
-
-document.getElementById('codeVal').textContent = CFG.secretCode;
+const urlParams = new URLSearchParams(window.location.search);
+const API_URL = (urlParams.get('api') || "").replace(/\/+$/, "");
+const USER_ID = parseInt(urlParams.get('uid') || "0", 10);
+const QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
 
 const STARS_DATA = [
   {name:"Альтаир-7",  sec:"A1", cls:"Голубой гигант",   color:"#38bdf8", x:65,  y:55},
@@ -120,18 +119,29 @@ function toggleSnd() {
   document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
 }
 
-function copyCode() {
-  const code = document.getElementById('codeVal').textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(code);
-  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
-  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+function closeGame() {
+  if (window.Telegram && window.Telegram.WebApp) {
+    try {
+      window.Telegram.WebApp.close();
+    } catch (e) {}
+  }
+  setTimeout(() => {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.close();
+      const btn = document.getElementById('backBtn');
+      if (btn) {
+        btn.textContent = "✔️ Координаты переданы! Закройте окно крестиком ✕";
+      }
+    }
+  }, 250);
 }
 
 function newMission() {
   unlocked = false;
   solved = false;
   document.getElementById('winBox').classList.remove('on');
-  document.getElementById('copyBtn').textContent = '📋 Скопировать код для бота';
   document.getElementById('cipherBox').classList.remove('unlocked');
   document.getElementById('cipherBox').innerHTML = '<span style="color:#f59e0b">🔒 СИГНАЛ ЗАШИФРОВАН</span><br>Совместите синюю волну с красной, чтобы прочитать координаты прыжка.';
   document.getElementById('statusMsg').innerHTML = 'Шаг 1: Подкрутите ползунки частоты и амплитуды до совпадения волн.';
@@ -213,66 +223,3 @@ function drawMap() {
   for (let c = 0; c < 3; c++) {
     for (let r = 0; r < 3; r++) {
       const x = c * 133, y = r * 103;
-      mCtx.strokeRect(x, y, 133, 103);
-      mCtx.fillStyle = '#ffffff';
-      mCtx.font = 'bold 18px monospace';
-      mCtx.fillText(`${cols[c]}${r+1}`, x + 10, y + 23);
-    }
-  }
-
-  STARS_DATA.forEach(s => {
-    mCtx.beginPath();
-    mCtx.arc(s.x, s.y, 8, 0, Math.PI * 2);
-    mCtx.fillStyle = s.color;
-    mCtx.fill();
-
-    if (solved && s === targetStar) {
-      mCtx.strokeStyle = '#10b981';
-      mCtx.lineWidth = 2.5;
-      mCtx.beginPath(); mCtx.arc(s.x, s.y, 16, 0, Math.PI * 2); mCtx.stroke();
-    }
-
-    mCtx.fillStyle = '#e2e8f0';
-    mCtx.font = 'bold 12px sans-serif';
-    mCtx.fillText(s.name, s.x - 28, s.y + 22);
-
-    mCtx.fillStyle = '#ffffff';
-    mCtx.font = 'bold 13px monospace';
-    mCtx.fillText(`[${s.x}:${s.y}]`, s.x - 32, s.y + 37);
-  });
-}
-
-mCv.addEventListener('pointerdown', e => {
-  e.preventDefault();
-  if (solved) return;
-  if (!unlocked) {
-    beep(180, 0.2, 'sawtooth');
-    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('warning');
-    document.getElementById('statusMsg').innerHTML = '<b style="color:#f59e0b">⚠️ Сначала расшифруйте радиосигнал вверху!</b>';
-    return;
-  }
-  const rect = mCv.getBoundingClientRect();
-  const mx = (e.clientX - rect.left) * (400 / rect.width);
-  const my = (e.clientY - rect.top) * (310 / rect.height);
-  const clicked = STARS_DATA.find(s => Math.hypot(s.x - mx, s.y - my) < 32);
-  if (!clicked) return;
-
-  if (clicked === targetStar) {
-    solved = true;
-    document.getElementById('statusMsg').innerHTML = `<b style="color:#10b981">🎯 Система ${clicked.name} захвачена! Гиперпрыжок готов.</b>`;
-    document.getElementById('winBox').classList.add('on');
-    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-    Array.of(523, 659, 784, 1046).forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle'), i * 100));
-  } else {
-    beep(160, 0.3, 'sawtooth');
-    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
-    document.getElementById('statusMsg').innerHTML = `<b style="color:#ef4444">❌ Ошибка: ${clicked.name} (${clicked.sec}, ${clicked.cls}) не совпадает с сигналом маяка!</b>`;
-  }
-});
-
-function loop() { drawWave(); drawMap(); requestAnimationFrame(loop); }
-newMission();
-loop();
-</script>
-</body>
-</html>
