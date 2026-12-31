@@ -152,3 +152,158 @@ function sfx(type){
   else if(type==='electron'){o.type='square';o.frequency.setValueAtTime(1400,t);o.frequency.exponentialRampToValueAtTime(280,t+0.45);g.gain.setValueAtTime(0.2,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.45);o.start(t);o.stop(t+0.45)}
   else if(type==='shield'){o.type='sine';o.frequency.setValueAtTime(220,t);o.frequency.exponentialRampToValueAtTime(520,t+0.25);g.gain.setValueAtTime(0.3,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.25);o.start(t);o.stop(t+0.25)}
   else if(type==='boom'){o.type='sawtooth';o.frequency.setValueAtTime(110,t);o.frequency.exponentialRampToValueAtTime(22,t+0.9);g.gain.setValueAtTime(0.5,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.9);o.start(t);o.stop(t+0.9)}
+  else if(type==='ram'){o.type='sawtooth';o.frequency.setValueAtTime(300,t);o.frequency.linearRampToValueAtTime(600,t+0.3);o.frequency.linearRampToValueAtTime(300,t+0.6);g.gain.setValueAtTime(0.3,t);g.gain.exponentialRampToValueAtTime(0.01,t+0.65);o.start(t);o.stop(t+0.65)}
+  else if(type==='tick'){o.type='sine';o.frequency.setValueAtTime(800,t);g.gain.setValueAtTime(0.08,t);g.gain.exponentialRampToValueAtTime(0.001,t+0.06);o.start(t);o.stop(t+0.06)}
+  else if(type==='win'){Array.of(523,659,784,1046).forEach((f,i)=>{const o2=actx.createOscillator(),g2=actx.createGain();o2.connect(g2);g2.connect(actx.destination);o2.type='triangle';o2.frequency.setValueAtTime(f,t+i*0.1);g2.gain.setValueAtTime(0.2,t+i*0.1);g2.gain.exponentialRampToValueAtTime(0.01,t+i*0.1+0.3);o2.start(t+i*0.1);o2.stop(t+i*0.1+0.3)})}
+}
+
+function closeGame(){
+  if(window.Telegram && window.Telegram.WebApp){
+    try{window.Telegram.WebApp.close();}catch(e){}
+  }
+  setTimeout(()=>{
+    if(window.history.length>1){
+      window.history.back();
+    }else{
+      window.close();
+      const btn=document.getElementById('backBtn');
+      if(btn)btn.textContent='✔️ Бой завершён! Закройте окно крестиком ✕';
+    }
+  },250);
+}
+
+function toggleSnd(){st.snd=st.snd?0:1;document.getElementById('sndBtn').textContent=st.snd?'🔊 Звук':'🔇 Без звука';if(st.snd)sfx('tick')}
+const show=id=>{document.querySelectorAll('.scr').forEach(e=>e.classList.remove('on'));document.getElementById(id).classList.add('on')};
+const addLog=(t,c='#e2e8f0')=>{const l=document.getElementById('log');l.innerHTML+=`<p style="color:${c}">${t}</p>`;l.scrollTop=l.scrollHeight};
+
+function ui(){
+  document.getElementById('eName').textContent='Пилот #'+st.num;
+  document.getElementById('btnPh').disabled=!st.ph||st.busy;
+  document.getElementById('btnEl').disabled=!st.el||st.busy;
+  document.getElementById('btnRm').disabled=!!st.busy;
+}
+
+function init(rev=0){
+  Object.assign(st,{ph:1,el:1,try:0,mChk:0,rev,busy:0,isSetup:0});
+  document.getElementById('log').innerHTML='';
+  document.getElementById('eWrap').classList.remove('broken');
+  document.getElementById('boomFx').classList.remove('boom-on');
+  addLog(`📡 Цель: <b>Пилот #${st.num}</b> (TIE Fighter). Тип защиты неизвестен.`,'#38bdf8');
+  if(rev)addLog('🔄 <b>Бой за восстановление баллов.</b>','#fbbf24');
+  show('sBattle');ui();
+}
+
+function destroyEnemy(cb){
+  sfx('boom');
+  const b=document.getElementById('boomFx');
+  b.classList.remove('boom-on');void b.offsetWidth;b.classList.add('boom-on');
+  document.getElementById('eWrap').classList.add('broken');
+  setTimeout(cb,1250);
+}
+
+function anim(ic,cb){
+  st.busy=1;ui();
+  const p=document.getElementById('proj');p.textContent=ic;p.classList.remove('fly');void p.offsetWidth;p.classList.add('fly');
+  setTimeout(()=>{p.classList.remove('fly');p.style.opacity=0;st.busy=0;ui();cb()},1400);
+}
+
+function shoot(t){
+  if(st.busy||(t=='photon'&&!st.ph)||(t=='electron'&&!st.el))return;
+  t=='photon'?st.ph=0:st.el=0;st.try++;
+  sfx(t);
+  addLog(`🚀 Выстрел: <b>${t=='photon'?'Фотонная':'Электронная'} ракета</b>...`);
+  anim(t=='photon'?'☄️':'⚡',()=>{
+    if(st.sh=='meteor'){
+      addLog('🛡️ Ракета поглощена <b>метеоритным экраном</b>!','#94a3b8');
+      if(!st.mChk){
+        st.mChk=1;
+        if(Math.random()<CFG.meteorChance){
+          addLog('☄️💥 <b>СЛУЧАЙНЫЙ МЕТЕОРИТ</b> сбил цель!','#10b981');
+          destroyEnemy(()=>win(CFG.p1,'Цель уничтожена случайным метеоритом.'));return;
+        }
+        sfx('shield');addLog('🌌 Метеорит прошёл мимо. Ракеты бессильны — остаётся только таран!','#f59e0b');
+      }else{sfx('shield');addLog('⚠️ Вторая ракета тоже заблокирована. Используйте таран!','#f59e0b')}
+      return;
+    }
+    if((t=='photon'&&st.sh=='anti-photon')||(t=='electron'&&st.sh=='anti-electron')){
+      sfx('shield');addLog('🛡️ <b>Промах!</b> Щит отразил ракету. Попробуйте вторую!','#f59e0b');
+    }else{
+      addLog('💥 <b>ПРЯМОЕ ПОПАДАНИЕ!</b> Звездолёт противника разломан!','#10b981');
+      destroyEnemy(()=>win(st.try==1?CFG.p1:CFG.p2,`Победа с ${st.try}-й попытки.`));
+    }
+  });
+}
+
+function ram(){
+  if(st.busy)return;
+  st.busy=1;ui();sfx('ram');
+  addLog('🔥 <b>КОСМИЧЕСКИЙ ТАРАН!</b> Щиты проигнорированы.','#ef4444');
+  const ps=document.getElementById('pShip');ps.classList.add('ram-go');
+  setTimeout(()=>destroyEnemy(()=>{}),750);
+  setTimeout(()=>{
+    ps.classList.remove('ram-go');st.busy=0;ui();
+    show('sPen');let s=CFG.ramSec;
+    const iv=setInterval(()=>{
+      document.getElementById('timer').textContent=`00:${String(s).padStart(2,'0')}`;
+      if(s>0)sfx('tick');
+      if(--s<0){clearInterval(iv);win(CFG.pRam,'Победа тараном после ремонта.')}
+    },1000);
+  },1850);
+}
+
+function win(pts,txt){
+  st.isSetup=0;
+  sfx('win');
+  if(tg && tg.HapticFeedback)tg.HapticFeedback.notificationOccurred('success');
+  document.getElementById('wTitle').textContent='✅ ЦЕЛЬ УНИЧТОЖЕНА!';
+  document.getElementById('cBox').style.display='block';
+  document.getElementById('backBtn').style.display='block';
+  document.getElementById('wSub').innerHTML=`${txt} <b style="color:#facc15">Начислено баллов: +${pts}</b>`;
+  show('sWin');
+
+  if(API_URL && USER_ID){
+    fetch(`${API_URL}/api/game_result`,{
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({
+        tg_user_id:USER_ID,
+        quest_id:QUEST_ID,
+        game_type:"orbital_intercept",
+        score:pts,
+        penalty_sec:0,
+        details:`Орбитальный перехват: ${txt}`
+      })
+    }).catch(()=>{});
+  }
+}
+
+function setShield(s){
+  sfx('tick');
+  localStorage.setItem('q_sh',s);
+  st.sh=s;
+  st.num++;
+  localStorage.setItem('q_n',st.num);
+  if(st.isSetup){
+    init(0);
+  }else{
+    closeGame();
+  }
+}
+
+function startRev(){sfx('tick');const a=['anti-photon','anti-electron','meteor'];st.sh=a[Math.floor(Math.random()*3)];init(1)}
+function openSetup(){
+  st.isSetup=1;
+  localStorage.removeItem('q_sh');
+  localStorage.removeItem('q_n');
+  st.num=1;
+  document.getElementById('wTitle').textContent='⚙️ НАСТРОЙКА ПЕРЕД СТАРТОМ';
+  document.getElementById('cBox').style.display='none';
+  document.getElementById('backBtn').style.display='none';
+  document.getElementById('wSub').textContent='Выберите начальный щит первого противника:';
+  show('sWin');
+}
+
+st.sh?init(0):openSetup();
+</script>
+</body>
+</html>
