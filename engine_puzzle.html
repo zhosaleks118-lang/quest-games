@@ -227,6 +227,119 @@ function toggleRotMode() {
 
 function rotateSelected() {
   if (solved || selectedIdx === null || !CFG.allowRotation) return;
+    tiles[selectedIdx].rot = (tiles[selectedIdx].rot + 90) % 360;
+  beep(820, 0.08, 'triangle');
+  if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('light');
+  render();
+}
+
+function closeGame() {
+  if (window.Telegram && window.Telegram.WebApp) {
+    try {
+      window.Telegram.WebApp.close();
+    } catch (e) {}
+  }
+  setTimeout(() => {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.close();
+      const btn = document.getElementById('backBtn');
+      if (btn) {
+        btn.textContent = "✔️ Двигатель запущен! Закройте окно крестиком ✕";
+      }
+    }
+  }, 250);
+}
+
+function shuffleBoard() {
+  solved = false; selectedIdx = null;
+  document.getElementById('winBox').classList.remove('on');
+  const total = CFG.cols * CFG.rows;
+  const rots = Array.of(0, 90, 180, 270);
+  tiles = Array.from({length: total}, (_, i) => ({
+    id: i,
+    rot: CFG.allowRotation ? rots[Math.floor(Math.random() * 4)] : 0
+  }));
+  for (let i = total - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [tiles[i], tiles[j]] = [tiles[j], tiles[i]];
+  }
+  render();
+}
+
+function render() {
+  const board = document.getElementById('board');
+  board.innerHTML = '';
+  let okCount = 0;
+
+  document.getElementById('rotBtn').disabled = (selectedIdx === null || solved);
+
+  tiles.forEach((tile, idx) => {
+    const div = document.createElement('div');
+    div.className = 'tile';
+    if (tile.id === idx && tile.rot % 360 === 0) { div.classList.add('ok'); okCount++; }
+    if (selectedIdx === idx) div.classList.add('sel');
+
+    const img = document.createElement('img');
+    img.src = PIECE_IMGS[tile.id];
+    img.style.transform = `rotate(${tile.rot}deg)${selectedIdx === idx ? ' scale(0.93)' : ''}`;
+    div.appendChild(img);
+
+    div.onclick = () => {
+      if (solved) return;
+      if (selectedIdx === null) {
+        selectedIdx = idx;
+        beep(520, 0.07);
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.selectionChanged();
+        render();
+      } else if (selectedIdx === idx) {
+        selectedIdx = null;
+        render();
+      } else {
+        [tiles[selectedIdx], tiles[idx]] = [tiles[idx], tiles[selectedIdx]];
+        selectedIdx = null;
+        beep(680, 0.1);
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.impactOccurred('medium');
+        render();
+      }
+    };
+
+    board.appendChild(div);
+  });
+
+  document.getElementById('prog').textContent = `${okCount} / ${CFG.cols * CFG.rows}`;
+  if (okCount === CFG.cols * CFG.rows && !solved) {
+    solved = true;
+    document.getElementById('rotBtn').disabled = true;
+
+    const totalScore = CFG.allowRotation ? 150 : 100;
+    document.getElementById('winSummary').innerHTML =
+      `Поздравляем! Схема реактора полностью восстановлена (${CFG.cols * CFG.rows} из ${CFG.cols * CFG.rows} блоков).<br>` +
+      `Набрано баллов: <b style="color:#facc15">+${totalScore}</b>`;
+    document.getElementById('winBox').classList.add('on');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    Array.of(440, 554, 659, 880).forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle'), i * 110));
+
+    if (API_URL && USER_ID) {
+      fetch(`${API_URL}/api/game_result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tg_user_id: USER_ID,
+          quest_id: QUEST_ID,
+          game_type: "engine_repair",
+          score: totalScore,
+          penalty_sec: 0,
+          details: `Ремонт двигателя: собрано ${CFG.cols * CFG.rows}/${CFG.cols * CFG.rows}`
+        })
+      }).catch(() => {});
+    }
+  }
+}
+
+shuffleBoard();
+
 </script>
 </body>
 </html>
