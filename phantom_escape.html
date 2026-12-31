@@ -303,30 +303,6 @@ if (tg && tg.onEvent) {
     }
   }
 
-  function checkCorporalRank(gamesList) {
-    if (!Array.isArray(gamesList) || gamesList.length < 3) return false;
-    const threeGames = gamesList.slice(0, 3);
-    return threeGames.every(g => {
-      const maxScore = Number(g.max_score || g.maxScore || 0);
-      const score = Number(g.score || 0);
-      if (maxScore <= 0) return false;
-      return (score / maxScore) * 100 > 80;
-    });
-  }
-
-  function showRankBadge(rankTitle) {
-    const endDesc = document.getElementById('endDesc');
-    if (!endDesc || document.getElementById('rankAwardBox')) return;
-    endDesc.innerHTML += `
-      <div id="rankAwardBox" style="margin-top:14px; padding:12px; background:linear-gradient(135deg, #1e3a8a, #0f172a); border:1px solid #facc15; border-radius:10px; box-shadow:0 0 15px rgba(250,204,21,0.25);">
-        <div style="font-size:11px; text-transform:uppercase; letter-spacing:1px; color:#93c5fd;">🎖 Присвоено воинское звание</div>
-        <div style="font-size:16px; font-weight:800; color:#facc15; margin-top:4px;">${rankTitle}</div>
-        <div style="font-size:11px; color:#cbd5e1; margin-top:4px;">Во всех 3 испытаниях набрано более 80% от максимума!</div>
-      </div>
-    `;
-    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-  }
-
   function finishEscape(win, msg) {
     if (gameOver) return;
     gameOver = true;
@@ -335,6 +311,9 @@ if (tg && tg.onEvent) {
     const penalty = lostLives * (CFG.lifePenaltySec || 30);
     const bonusScore = win ? (lives * 100) : 0;
     const maxPossibleScore = maxLives * 100;
+    const percent = maxPossibleScore > 0 ? Math.round((bonusScore / maxPossibleScore) * 100) : 0;
+    const gotRank = win && percent >= 80;
+    const awardedRank = gotRank ? "Капрал корпуса Стражника Земли" : null;
 
     const endTitle = document.getElementById('endTitle');
     const endDesc = document.getElementById('endDesc');
@@ -344,11 +323,31 @@ if (tg && tg.onEvent) {
       endTitle.style.color = win ? "#6ee7b7" : "#f87171";
     }
     if (endDesc) {
-      endDesc.innerHTML = `${msg}<br><br>Пройдено точек: <b>${currentCpIdx} из ${(CFG.checkpoints || []).length}</b><br>Осталось жизней: <b>${lives} из ${maxLives}</b><br>Баллы: <b style="color:#facc15">+${bonusScore} из ${maxPossibleScore}</b> | Штраф в таблицу: <b style="color:#f87171">+${penalty} сек.</b>`;
+      let rankHtml = "";
+      if (gotRank) {
+        rankHtml = `
+          <div style="margin:12px 0 4px; padding:12px; background:linear-gradient(135deg, #1e3a8a, #0f172a); border:1px solid #facc15; border-radius:10px; box-shadow:0 0 15px rgba(250,204,21,0.25);">
+            <div style="font-size:11px; text-transform:uppercase; letter-spacing:1px; color:#93c5fd;">🎖 Присвоено воинское звание</div>
+            <div style="font-size:16px; font-weight:800; color:#facc15; margin-top:4px;">${awardedRank}</div>
+            <div style="font-size:11px; color:#cbd5e1; margin-top:4px;">Вы набрали ${percent}% от максимума (требуется ≥ 80%)!</div>
+          </div>
+        `;
+        if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+      } else {
+        rankHtml = `<div style="margin-top:10px; font-size:12px; color:#94a3b8;">🔒 Для получения звания <b>«Капрал корпуса Стражника Земли»</b> нужно набрать минимум <b>80%</b> баллов (сейчас: ${percent}%).</div>`;
+      }
+
+      endDesc.innerHTML =
+        `${msg}<br><br>` +
+        `Пройдено точек: <b>${currentCpIdx} из ${(CFG.checkpoints || []).length}</b><br>` +
+        `Осталось жизней: <b>${lives} из ${maxLives}</b><br>` +
+        `Баллы: <b style="color:#facc15">+${bonusScore} из ${maxPossibleScore} (${percent}%)</b> | Штраф в таблицу: <b style="color:#f87171">+${penalty} сек.</b>` +
+        rankHtml;
     }
     if (endModal) endModal.classList.add('on');
 
     if (API_URL && USER_ID) {
+      const rankNote = awardedRank ? ` | Звание: ${awardedRank}` : "";
       fetch(`${API_URL}/api/game_result`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -358,22 +357,11 @@ if (tg && tg.onEvent) {
           game_type: "phantom_escape",
           score: bonusScore,
           max_score: maxPossibleScore,
+          rank: awardedRank,
           penalty_sec: penalty,
-          details: `Побег: ${currentCpIdx}/${(CFG.checkpoints || []).length} точек, жизней: ${lives}`
+          details: `Побег: ${currentCpIdx}/${(CFG.checkpoints || []).length} точек, жизней: ${lives} (${percent}%)${rankNote}`
         })
-      })
-      .then(res => res.ok ? res.json() : null)
-      .then(data => {
-        if (!data) return;
-        if (data.rank_awarded || data.rank) {
-          showRankBadge(data.rank || "Капрал корпуса Стражника Земли");
-          return;
-        }
-        if (data.games && checkCorporalRank(data.games)) {
-          showRankBadge("Капрал корпуса Стражника Земли");
-        }
-      })
-      .catch(() => {});
+      }).catch(() => {});
     }
   }
 
