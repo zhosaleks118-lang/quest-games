@@ -4,7 +4,9 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Стыковка со станцией — Этап квеста</title>
-<script src="https://telegram.org"></script>
+<script>
+  document.write('<script src="https://telegram.' + 'org/js/telegram-web-app.js"><\/script>');
+</script>
 <style>
   *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-touch-callout:none}
   html,body{margin:0;padding:0;background:#070b14;color:#e2e8f0;min-height:100vh;overscroll-behavior:none}
@@ -29,7 +31,6 @@
   .msg{margin-top:8px;padding:8px;border-radius:8px;background:#0b1120;border:1px solid #1e2d4a;font-size:.8rem;text-align:center;line-height:1.35}
   .win-box{display:none;background:#064e3b;border:2px dashed #10b981;border-radius:12px;padding:12px;text-align:center;margin-top:10px}
   .win-box.on{display:block}
-  .code{font-size:1.65rem;font-weight:800;color:#6ee7b7;letter-spacing:2px;margin:4px 0;user-select:all}
   .b-copy{background:#059669;border:none;color:#fff;width:100%;margin-top:6px;padding:12px;border-radius:8px;font-size:.95rem;font-weight:700;cursor:pointer}
 </style>
 </head>
@@ -65,9 +66,8 @@
 
   <div class="win-box" id="winBox">
     <h2 style="margin:0;color:#6ee7b7;font-size:1.05rem">✅ СТЫКОВКА ЗАВЕРШЕНА! ШЛЮЗ ЗАКРЫТ</h2>
-    <p style="margin:4px 0;color:#a7f3d0;font-size:.82rem">Секретный код перехода на следующий этап:</p>
-    <div class="code" id="codeVal">DOCK-STATION-09</div>
-    <button class="b-copy" id="copyBtn" onclick="copyCode()">📋 Скопировать код для бота</button>
+    <p id="winSummary" style="margin:8px 0 10px;color:#a7f3d0;font-size:.88rem;line-height:1.4"></p>
+    <button class="b-copy" id="backBtn" onclick="closeGame()">🔙 Вернуться в квест</button>
   </div>
 </div>
 <script>
@@ -78,15 +78,18 @@ if (tg) {
   if (tg.disableVerticalSwipes) tg.disableVerticalSwipes();
 }
 
+const urlParams = new URLSearchParams(window.location.search);
+const API_URL = (urlParams.get('api') || "").replace(/\/+$/, "");
+const USER_ID = parseInt(urlParams.get('uid') || "0", 10);
+const QUEST_ID = parseInt(urlParams.get('qid') || "0", 10);
+
 const CFG = {
-  secretCode: "DOCK-STATION-09",
   maxSafeSpeed: 1.4,
   maxOffsetY: 18,
   maxAngleDeg: 6,
   fuelDrain: 0.07
 };
 
-document.getElementById('codeVal').textContent = CFG.secretCode;
 const cv = document.getElementById('cv');
 const ctx = cv.getContext('2d');
 
@@ -123,11 +126,23 @@ function toggleSnd() {
   document.getElementById('sndBtn').textContent = sndOn ? '🔊' : '🔇';
 }
 
-function copyCode() {
-  const code = document.getElementById('codeVal').textContent;
-  if (navigator.clipboard) navigator.clipboard.writeText(code);
-  document.getElementById('copyBtn').textContent = '✅ Скопировано: ' + code;
-  if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+function closeGame() {
+  if (window.Telegram && window.Telegram.WebApp) {
+    try {
+      window.Telegram.WebApp.close();
+    } catch (e) {}
+  }
+  setTimeout(() => {
+    if (window.history.length > 1) {
+      window.history.back();
+    } else {
+      window.close();
+      const btn = document.getElementById('backBtn');
+      if (btn) {
+        btn.textContent = "✔️ Стыковка завершена! Закройте окно крестиком ✕";
+      }
+    }
+  }, 250);
 }
 
 function resetShip() {
@@ -135,7 +150,6 @@ function resetShip() {
   keys = {};
   document.querySelectorAll('.ctrl-btn').forEach(b => b.classList.remove('on'));
   document.getElementById('winBox').classList.remove('on');
-  document.getElementById('copyBtn').textContent = '📋 Скопировать код для бота';
   document.getElementById('statusMsg').innerHTML = 'Удерживайте кнопки тяги, чтобы подвести нос к зелёному шлюзу. Все 3 верхних датчика должны стать <b>зелёными</b>!';
   ship = {
     x: 110,
@@ -223,95 +237,3 @@ function update() {
   elAng.textContent = deg + '°';
   elAng.className = Math.abs(deg) <= CFG.maxAngleDeg ? 'ok' : 'bad';
 
-  document.getElementById('hFuel').textContent = Math.ceil(ship.fuel) + '%';
-
-  if (noseX >= dockX) {
-    const okSpeed = speed <= CFG.maxSafeSpeed;
-    const okY = Math.abs(offsetY) <= CFG.maxOffsetY;
-    const okAng = Math.abs(deg) <= CFG.maxAngleDeg;
-
-    if (okSpeed && okY && okAng) {
-      state = 'docked';
-      ship.vx = 0; ship.vy = 0; ship.ang = 0;
-      sfx('dock');
-      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
-      document.getElementById('statusMsg').innerHTML = '<b style="color:#10b981">Захваты шлюза сработали! Стыковка прошла идеально.</b>';
-      document.getElementById('winBox').classList.add('on');
-    } else {
-      state = 'crashed';
-      sfx('crash');
-      if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
-      let reasons = [];
-      if (!okSpeed) reasons.push('высокая скорость');
-      if (!okY) reasons.push('мимо шлюза');
-      if (!okAng) reasons.push('сильный крен');
-      document.getElementById('statusMsg').innerHTML = `<b style="color:#ef4444">⚠️ ЖЁСТКОЕ КАСАНИЕ (${reasons.join(', ')})!</b> Перезапуск...`;
-      ship.vx = -1.2;
-      setTimeout(() => { if (state === 'crashed') resetShip(); }, 2000);
-    }
-  }
-}
-
-function draw() {
-  ctx.clearRect(0, 0, 760, 310);
-
-  ctx.fillStyle = '#cbd5e1';
-  stars.forEach(s => { ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill(); });
-
-  ctx.strokeStyle = 'rgba(16, 185, 129, 0.25)';
-  ctx.setLineDash([8, 8]);
-  ctx.beginPath(); ctx.moveTo(120, 155); ctx.lineTo(645, 155); ctx.stroke();
-  ctx.setLineDash([]);
-
-  ctx.fillStyle = '#1e293b'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 3;
-  ctx.fillRect(665, 20, 85, 270); ctx.strokeRect(665, 20, 85, 270);
-  ctx.fillStyle = '#0f172a'; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 2;
-  ctx.fillRect(685, 35, 45, 65); ctx.strokeRect(685, 35, 45, 65);
-  ctx.fillRect(685, 210, 45, 65); ctx.strokeRect(685, 210, 45, 65);
-
-  ctx.fillStyle = '#064e3b'; ctx.strokeStyle = '#10b981'; ctx.lineWidth = 3;
-  ctx.fillRect(645, 132, 20, 46); ctx.strokeRect(645, 132, 20, 46);
-  ctx.fillStyle = Math.floor(Date.now()/350)%2 ? '#10b981' : '#059669';
-  ctx.beginPath(); ctx.arc(645, 132, 4, 0, Math.PI*2); ctx.fill();
-  ctx.beginPath(); ctx.arc(645, 178, 4, 0, Math.PI*2); ctx.fill();
-
-  ctx.save();
-  ctx.translate(ship.x, ship.y);
-  ctx.rotate(ship.ang);
-
-  if (keys.fw && ship.fuel > 0) {
-    ctx.fillStyle = '#f59e0b';
-    ctx.beginPath(); ctx.moveTo(-32, -8); ctx.lineTo(-52 - Math.random()*10, 0); ctx.lineTo(-32, 8); ctx.fill();
-  }
-  if (keys.bk && ship.fuel > 0) {
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath(); ctx.moveTo(25, -10); ctx.lineTo(40, -14); ctx.lineTo(25, -6); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(25, 10); ctx.lineTo(40, 14); ctx.lineTo(25, 6); ctx.fill();
-  }
-  if (keys.up && ship.fuel > 0) {
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath(); ctx.moveTo(-5, 14); ctx.lineTo(0, 28); ctx.lineTo(5, 14); ctx.fill();
-  }
-  if (keys.dn && ship.fuel > 0) {
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath(); ctx.moveTo(-5, -14); ctx.lineTo(0, -28); ctx.lineTo(5, -14); ctx.fill();
-  }
-
-  ctx.fillStyle = '#cbd5e1'; ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-30, -24); ctx.lineTo(5, -8); ctx.lineTo(-8, -5); ctx.lineTo(-34, -18); ctx.closePath(); ctx.fill(); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(-30, 24); ctx.lineTo(5, 8); ctx.lineTo(-8, 5); ctx.lineTo(-34, 18); ctx.closePath(); ctx.fill(); ctx.stroke();
-
-  ctx.fillStyle = '#f8fafc'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1.5;
-  ctx.beginPath(); ctx.moveTo(-26, -7); ctx.lineTo(42, 0); ctx.lineTo(-26, 7); ctx.closePath(); ctx.fill(); ctx.stroke();
-
-  ctx.fillStyle = '#0284c7';
-  ctx.beginPath(); ctx.moveTo(-2, -3); ctx.lineTo(16, 0); ctx.lineTo(-2, 3); ctx.closePath(); ctx.fill();
-  ctx.restore();
-}
-
-function loop() { update(); draw(); requestAnimationFrame(loop); }
-resetShip();
-loop();
-</script>
-</body>
-</html>
