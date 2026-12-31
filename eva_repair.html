@@ -405,3 +405,423 @@ openModal();
 </script>
 </body>
 </html>
+<script>
+// ================= ЧАСТЬ 2: СВАРКА, ПРИБОР КОНТРОЛЯ, ПОМПА =================
+
+let valveState = { K1: "open", K2: "closed", K3: "open", K4: "closed" };
+const CORRECT_VALVES = { K1: "closed", K2: "open", K3: "closed", K4: "open" };
+
+// Переопределяем сброс игры с новыми полями
+resetGame = function() {
+  G = {
+    zone: "A",
+    oxygen: 45,
+    score: 100,
+    tool: null,
+    visited: [],
+    ruptureFound: false,
+    inspected: { B:false, V:false, S:false, D:false },
+    balloonSwaps: 0,
+    finished: false,
+    failed: false,
+    welded: false,
+    weldQuality: null,     // 'good' | 'bad'
+    checkedQuality: false,
+    pumpFailed: false,
+    pumpFixed: false,
+    penalties: 0,          // первая ошибка/фаза без штрафа
+    message: "🚪 Ты в шлюзе A. Возьми один инструмент и выйди в космос."
+  };
+  valveState = { K1: "open", K2: "closed", K3: "open", K4: "closed" };
+  render();
+};
+
+// Осмотр зоны (в C находим порыв)
+inspectZone = function() {
+  if (G.finished || G.failed || G.zone === "A") return;
+
+  if (G.oxygen < INSPECT_COST) {
+    G.oxygen = 0;
+    setFailed("Кислород закончился во время осмотра.");
+    return;
+  }
+
+  G.oxygen -= INSPECT_COST;
+  G.inspected[G.zone] = true;
+
+  if (G.zone === "S") {
+    G.ruptureFound = true;
+    beep(880, 0.15, 'triangle');
+    haptic('success');
+    addLog(
+      `🔍 <b>Найден порыв трубопровода!</b><br>` +
+      `Материал трубы: ${MAT_TAGS[PIPE_MATERIAL]} <b>${MAT_NAMES[PIPE_MATERIAL]}</b>.<br>` +
+      `Осталось кислорода: <b>${G.oxygen} мин</b>.`
+    );
+    return;
+  }
+
+  beep(450, 0.08);
+  addLog(`🔍 Осмотрено: <b>${ZONE_NAMES[G.zone]}</b>. Порыва здесь нет. Осталось кислорода: <b>${G.oxygen} мин</b>.`);
+};
+
+// Применение штрафа (первая фаза/ошибка не штрафуется, последующие −20)
+function applyPenalty(reason) {
+  G.penalties++;
+  if (G.penalties === 1) {
+    return ` <i>(первая ошибка без штрафа)</i>`;
+  }
+  G.score = Math.max(0, G.score - 20);
+  return ` <b>Штраф: −20 баллов</b> (${reason}).`;
+}
+
+// Сварка выбранным электродом
+function weldWith(mat) {
+  if (G.finished || G.failed || G.zone !== "S") return;
+
+  if (G.tool !== "welding") {
+    addLog("⚠️ У тебя нет сварочного аппарата! Вернись в шлюз A и смени инструмент на 🔧 Сварку.");
+    return;
+  }
+
+  if (mat === PIPE_MATERIAL) {
+    if (G.weldQuality === "bad") {
+      const pen = applyPenalty("переварка после брака");
+      G.weldQuality = "good";
+      G.welded = true;
+      G.checkedQuality = false;
+      beep(660, 0.12, 'triangle');
+      haptic('success');
+      addLog("✅ Переварил трубу правильным электродом! Теперь проверь качество прибором контроля." + pen);
+    } else {
+      G.weldQuality = "good";
+      G.welded = true;
+      G.checkedQuality = false;
+      beep(660, 0.12, 'triangle');
+      haptic('success');
+      addLog("✅ Заварил трубу. Качество нужно проверить прибором контроля (вернись в шлюз A за прибором).");
+    }
+    return;
+  }
+
+  // Неверный электрод — дыра увеличивается
+  const pen = applyPenalty("неверный электрод");
+  G.weldQuality = "bad";
+  G.welded = true;
+  G.checkedQuality = false;
+  beep(180, 0.3, 'sawtooth');
+  haptic('error');
+  addLog("❌ Неверный электрод! Металл не схватился, дыра увеличилась." + pen);
+}
+
+// Проверка качества прибором
+function checkWeld() {
+  if (G.finished || G.failed || G.zone !== "S") return;
+
+  if (G.tool !== "quality") {
+    addLog("⚠️ Нужен прибор контроля сварки! Вернись в шлюз A и смени инструмент.");
+    return;
+  }
+
+  if (!G.welded) {
+    addLog("⚠️ Сначала нужно заварить трубу (нужен сварочный аппарат).");
+    return;
+  }
+
+  G.checkedQuality = true;
+
+  if (G.weldQuality === "good") {
+    beep(880, 0.15, 'triangle');
+    haptic('success');
+    addLog("✅ Прибор контроля: сварка герметична, утечка устранена! Можно возвращаться в шлюз A и завершать выход.");
+  } else {
+    G.pumpFailed = true;
+    beep(140, 0.4, 'sawtooth');
+    haptic('error');
+    addLog("💥 Прибор контроля показывает брак! Утечка возобновилась, вышла из строя помпа! Нужно переключиться на резервную схему кранов.");
+  }
+}
+
+// Модальное окно схемы кранов
+function openValveModal() {
+  let modal = document.getElementById('valveModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'valveModal';
+    modal.className = 'modal';
+    modal.innerHTML = `
+      <div class="modal-inner" onclick="event.stopPropagation()">
+        <h2>⚙️ Схема переключения на резервную помпу</h2>
+        <p>Выставь краны так, чтобы отключить аварийную помпу и пустить охлаждение через резервную. Ошибка приведёт к поломке двигателя!</p>
+        <div id="valveList" style="margin:10px 0"></div>
+        <button class="btn btn-primary" onclick="applyValves()">✅ Применить схему</button>
+        <button class="btn" onclick="document.getElementById('valveModal').classList.remove('on')">Отмена</button>
+      </div>
+    `;
+    document.body.appendChild(modal);
+  }
+  renderValves();
+  modal.classList.add('on');
+}
+
+function renderValves() {
+  const box = document.getElementById('valveList');
+  if (!box) return;
+  const names = {
+    K1: "К1 — основная помпа",
+    K2: "К2 — резервная помпа",
+    K3: "К3 — сброс давления",
+    K4: "К4 — подача охладителя"
+  };
+  box.innerHTML = "";
+  Object.keys(valveState).forEach(k => {
+    const row = document.createElement('div');
+    row.style.cssText = "display:flex;justify-content:space-between;align-items:center;padding:8px;border:1px solid #334155;border-radius:8px;margin-bottom:6px;background:#0b1324";
+    const isOpen = valveState[k] === "open";
+    row.innerHTML = `<span style="font-size:.85rem">${names[k]}</span>`;
+    const btn = document.createElement('button');
+    btn.className = 'btn-sm';
+    btn.style.cssText = isOpen ? "border-color:#10b981;color:#6ee7b7" : "border-color:#ef4444;color:#fecaca";
+    btn.textContent = isOpen ? "ОТКРЫТ" : "ЗАКРЫТ";
+    btn.onclick = () => {
+      valveState[k] = isOpen ? "closed" : "open";
+      beep(500, 0.06);
+      renderValves();
+    };
+    row.appendChild(btn);
+    box.appendChild(row);
+  });
+}
+
+function applyValves() {
+  document.getElementById('valveModal').classList.remove('on');
+
+  const ok = Object.keys(CORRECT_VALVES).every(k => valveState[k] === CORRECT_VALVES[k]);
+  if (ok) {
+    G.pumpFailed = false;
+    G.pumpFixed = true;
+    beep(720, 0.15, 'triangle');
+    haptic('success');
+    addLog("✅ Резервная помпа запущена! Но трубу всё равно нужно переварить правильно и проверить.");
+    render();
+  } else {
+    G.failed = true;
+    G.finished = true;
+    G.message = "❌ Неверная схема кранов! Двигатель перегружен и разрушен.<br><b>Экзамен не сдан. Попробуйте заново.</b>";
+    beep(120, 0.4, 'sawtooth');
+    haptic('error');
+    render();
+  }
+}
+
+// Завершение ЭВА и отправка результата
+finishEva = function() {
+  if (G.finished || G.failed) return;
+  if (G.zone !== "A") {
+    addLog("⚠️ Сначала вернись в шлюз A.");
+    return;
+  }
+  if (!G.checkedQuality || G.weldQuality !== "good" || G.pumpFailed) {
+    addLog("⚠️ Ремонт ещё не завершён: порыв должен быть заварен и проверен прибором.");
+    return;
+  }
+
+  G.finished = true;
+  beep(880, 0.2, 'triangle');
+  haptic('success');
+
+  G.message =
+    `🎉 <b>ЭВА завершена! Трубопровод загерметизирован.</b><br>` +
+    `Итоговый балл: <b style="color:#facc15">${G.score}</b> / 100.<br>` +
+    `Штрафных ситуаций: ${G.penalties}.`;
+
+  // Отправка результата в конструктор
+  if (API_URL && USER_ID) {
+    fetch(`${API_URL}/api/game_result`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        tg_user_id: USER_ID,
+        quest_id: QUEST_ID,
+        game_type: "eva_repair",
+        score: G.score,
+        penalty_sec: 0,
+        details: `ЭВА: труба ${MAT_NAMES[PIPE_MATERIAL]}, итог ${G.score}/100`
+      })
+    }).catch(() => {});
+  }
+
+  render();
+};
+
+function closeGame() {
+  if (window.Telegram && window.Telegram.WebApp) {
+    try { window.Telegram.WebApp.close(); } catch (e) {}
+  }
+  setTimeout(() => {
+    if (window.history.length > 1) window.history.back();
+    else window.close();
+  }, 250);
+}
+
+// Переопределяем отрисовку
+render = function() {
+  if (!G) return;
+
+  const hudZone = document.getElementById('hudZone');
+  const hudO2 = document.getElementById('hudO2');
+  const hudScore = document.getElementById('hudScore');
+  const logEl = document.getElementById('log');
+  const actions = document.getElementById('actions');
+
+  hudZone.textContent = G.zone;
+  hudO2.textContent = `${G.oxygen} мин`;
+  hudO2.className = "hud-val" + (G.oxygen <= 10 ? " o2-low" : "");
+  hudScore.textContent = G.score;
+  logEl.innerHTML = G.message;
+
+  actions.innerHTML = "";
+
+  if (G.failed) {
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-primary';
+    btn.textContent = '🔄 Попробовать снова';
+    btn.onclick = resetGame;
+    actions.appendChild(btn);
+    return;
+  }
+
+  if (G.finished) {
+    const btn = document.createElement('button');
+    btn.className = 'btn btn-primary';
+    btn.textContent = '🔙 Вернуться в квест';
+    btn.onclick = closeGame;
+    actions.appendChild(btn);
+    return;
+  }
+
+  if (G.zone === "A") {
+    const toolTitle = document.createElement('div');
+    toolTitle.style.cssText = "font-size:.78rem;color:#94a3b8;margin-bottom:4px";
+    toolTitle.textContent = G.tool
+      ? `Текущий инструмент: ${G.tool === 'welding' ? '🔧 Сварка' : '🔬 Прибор контроля'}`
+      : "Выбери инструмент (можно взять один):";
+    actions.appendChild(toolTitle);
+
+    const row = document.createElement('div');
+    row.className = 'zones';
+    const bWeld = document.createElement('button');
+    bWeld.className = 'zone-btn' + (G.tool === 'welding' ? ' current' : '');
+    bWeld.textContent = '🔧 Сварка';
+    bWeld.onclick = () => selectTool('welding');
+
+    const bQual = document.createElement('button');
+    bQual.className = 'zone-btn' + (G.tool === 'quality' ? ' current' : '');
+    bQual.textContent = '🔬 Прибор контроля';
+    bQual.onclick = () => selectTool('quality');
+
+    row.appendChild(bWeld);
+    row.appendChild(bQual);
+    actions.appendChild(row);
+
+    const navTitle = document.createElement('div');
+    navTitle.style.cssText = "font-size:.78rem;color:#94a3b8;margin:10px 0 4px";
+    navTitle.textContent = "Выход в космос (выбери зону):";
+    actions.appendChild(navTitle);
+
+    const zones = document.createElement('div');
+    zones.className = 'zones';
+    [["B","Б"],["V","В"],["S","С"],["D","Д"]].forEach(([code, label]) => {
+      const btn = document.createElement('button');
+      btn.className = 'zone-btn' + (G.visited.includes(code) ? ' visited' : '');
+      btn.textContent = `🚀 Зона ${label}`;
+      btn.onclick = () => travel(code);
+      zones.appendChild(btn);
+    });
+    actions.appendChild(zones);
+
+    const bBalloon = document.createElement('button');
+    bBalloon.className = 'btn btn-warn';
+    bBalloon.textContent = `🔁 Заменить баллоны (штраф −20 баллов)`;
+    bBalloon.onclick = swapBalloons;
+    actions.appendChild(bBalloon);
+
+    const bFinish = document.createElement('button');
+    bFinish.className = 'btn btn-primary';
+    bFinish.textContent = '✅ Завершить выход';
+    bFinish.onclick = finishEva;
+    actions.appendChild(bFinish);
+
+    return;
+  }
+
+  // В зоне S
+  if (G.zone === "S" && G.ruptureFound) {
+    if (G.pumpFailed) {
+      const bPump = document.createElement('button');
+      bPump.className = 'btn btn-danger';
+      bPump.textContent = '⚙️ Открыть схему кранов (резервная помпа)';
+      bPump.onclick = openValveModal;
+      actions.appendChild(bPump);
+    } else if (!G.welded || G.weldQuality === 'bad') {
+      if (G.tool === 'welding') {
+        const t = document.createElement('div');
+        t.style.cssText = "font-size:.78rem;color:#94a3b8;margin-bottom:4px";
+        t.textContent = `Выбери электрод для трубы: ${MAT_NAMES[PIPE_MATERIAL]}`;
+        actions.appendChild(t);
+
+        const row = document.createElement('div');
+        row.className = 'zones';
+        [["plastic","Пластик"],["iron","Железо"],["bronze","Бронза"]].forEach(([code,label]) => {
+          const b = document.createElement('button');
+          b.className = 'zone-btn';
+          b.textContent = `🔧 ${label}`;
+          b.onclick = () => weldWith(code);
+          row.appendChild(b);
+        });
+        actions.appendChild(row);
+      } else {
+        const b = document.createElement('button');
+        b.className = 'btn';
+        b.disabled = true;
+        b.textContent = '⚠️ Нужен сварочный аппарат (вернись в шлюз A)';
+        actions.appendChild(b);
+      }
+    } else if (G.welded && G.weldQuality === 'good' && !G.checkedQuality) {
+      if (G.tool === 'quality') {
+        const b = document.createElement('button');
+        b.className = 'btn btn-primary';
+        b.textContent = '🔬 Проверить качество сварки';
+        b.onclick = checkWeld;
+        actions.appendChild(b);
+      } else {
+        const b = document.createElement('button');
+        b.className = 'btn';
+        b.disabled = true;
+        b.textContent = '⚠️ Возьми прибор контроля в шлюзе A и вернись сюда';
+        actions.appendChild(b);
+      }
+    } else if (G.checkedQuality) {
+      const info = document.createElement('div');
+      info.style.cssText = "font-size:.85rem;color:#6ee7b7;margin:6px 0";
+      info.textContent = "✅ Сварка проверена! Можно возвращаться в шлюз A.";
+      actions.appendChild(info);
+    }
+  } else {
+    const bInspect = document.createElement('button');
+    bInspect.className = 'btn btn-primary';
+    bInspect.textContent = `🔍 Осмотреть зону (${INSPECT_COST} мин O2)`;
+    bInspect.onclick = inspectZone;
+    actions.appendChild(bInspect);
+  }
+
+  const back = document.createElement('button');
+  back.className = 'btn';
+  back.textContent = '🚪 Вернуться в шлюз A';
+  back.onclick = () => travel('A');
+  actions.appendChild(back);
+};
+
+// Перезапускаем с новыми правилами
+resetGame();
+    </script>
