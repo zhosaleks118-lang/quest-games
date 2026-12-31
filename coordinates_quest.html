@@ -223,3 +223,85 @@ function drawMap() {
   for (let c = 0; c < 3; c++) {
     for (let r = 0; r < 3; r++) {
       const x = c * 133, y = r * 103;
+      mCtx.strokeRect(x, y, 133, 103);
+      mCtx.fillStyle = '#ffffff';
+      mCtx.font = 'bold 18px monospace';
+      mCtx.fillText(`${cols[c]}${r+1}`, x + 10, y + 23);
+    }
+  }
+
+  STARS_DATA.forEach(s => {
+    mCtx.beginPath();
+    mCtx.arc(s.x, s.y, 8, 0, Math.PI * 2);
+    mCtx.fillStyle = s.color;
+    mCtx.fill();
+
+    if (solved && s === targetStar) {
+      mCtx.strokeStyle = '#10b981';
+      mCtx.lineWidth = 2.5;
+      mCtx.beginPath(); mCtx.arc(s.x, s.y, 16, 0, Math.PI * 2); mCtx.stroke();
+    }
+
+    mCtx.fillStyle = '#e2e8f0';
+    mCtx.font = 'bold 12px sans-serif';
+    mCtx.fillText(s.name, s.x - 28, s.y + 22);
+
+    mCtx.fillStyle = '#ffffff';
+    mCtx.font = 'bold 13px monospace';
+    mCtx.fillText(`[${s.x}:${s.y}]`, s.x - 32, s.y + 37);
+  });
+}
+
+mCv.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  if (solved) return;
+  if (!unlocked) {
+    beep(180, 0.2, 'sawtooth');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('warning');
+    document.getElementById('statusMsg').innerHTML = '<b style="color:#f59e0b">⚠️ Сначала расшифруйте радиосигнал вверху!</b>';
+    return;
+  }
+  const rect = mCv.getBoundingClientRect();
+  const mx = (e.clientX - rect.left) * (400 / rect.width);
+  const my = (e.clientY - rect.top) * (310 / rect.height);
+  const clicked = STARS_DATA.find(s => Math.hypot(s.x - mx, s.y - my) < 32);
+  if (!clicked) return;
+
+  if (clicked === targetStar) {
+    solved = true;
+    document.getElementById('statusMsg').innerHTML = `<b style="color:#10b981">🎯 Система ${clicked.name} захвачена! Гиперпрыжок готов.</b>`;
+    document.getElementById('winSummary').innerHTML =
+      `Поздравляем! Сигнал расшифрован, координаты системы <b>${clicked.name}</b> (сектор <b>${clicked.sec}</b>) переданы в навигационный компьютер.<br>` +
+      `Набрано баллов: <b style="color:#facc15">+100</b>`;
+    document.getElementById('winBox').classList.add('on');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+    Array.of(523, 659, 784, 1046).forEach((f, i) => setTimeout(() => beep(f, 0.25, 'triangle'), i * 100));
+
+    if (API_URL && USER_ID) {
+      fetch(`${API_URL}/api/game_result`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tg_user_id: USER_ID,
+          quest_id: QUEST_ID,
+          game_type: "star_coordinates",
+          score: 100,
+          penalty_sec: 0,
+          details: `Координаты: ${clicked.name} (${clicked.sec})`
+        })
+      }).catch(() => {});
+    }
+  } else {
+    beep(160, 0.3, 'sawtooth');
+    if (tg && tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('error');
+    document.getElementById('statusMsg').innerHTML = `<b style="color:#ef4444">❌ Ошибка: ${clicked.name} (${clicked.sec}, ${clicked.cls}) не совпадает с сигналом маяка!</b>`;
+  }
+});
+
+function loop() { drawWave(); drawMap(); requestAnimationFrame(loop); }
+newMission();
+loop();
+</script>
+</body>
+</html>
+
